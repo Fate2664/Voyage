@@ -23,5 +23,8 @@ namespace OceanDebug
 	TAutoConsoleVariable<int32> CVarFreezeMesh(
 	TEXT("ocean.Debug.FreezeMesh"), 0,
 	TEXT("Stop the ocean mesh following the camera (fly out to inspect LOD rings)."), ECVF_Cheat);
+	TAutoConsoleVariable<int32> CVarDrawBuoyancy(
+	TEXT("ocean.Debug.Buoyancy"), 0,
+	TEXT("1 = draw hull sample points and forces, 2 = also on-screen hull stats."), ECVF_Cheat);
 
 }
