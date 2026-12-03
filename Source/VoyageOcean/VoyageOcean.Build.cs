@@ -9,5 +9,10 @@ public class VoyageOcean : ModuleRules
 		{
 			"Core", "CoreUObject", "Engine", "DeveloperSettings"
 		});
+		PrivateDependencyModuleNames.AddRange(new[] { "RenderCore", "RHI", "ProceduralMeshComponent" });
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
 	}
 }

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "OceanTypes.h"
 #include "Engine/DeveloperSettings.h"
 #include "OceanSettings.generated.h"
@@ -17,7 +17,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Ocean|Waves")
 	bool bUseTestWaves = true;
 	UPROPERTY(Config, EditAnywhere, Category = "Ocean|Waves")
-	TArray<FGerstnerWave> TestWaves;
+	TArray<FOceanGerstnerWave> TestWaves;
 	UPROPERTY(Config, EditAnywhere, Category = "Ocean|Waves", meta = (ClampMin = "0.1", ClampMax = "1.0"))
 	float MaxSteepnessSum = 0.9f;
 	UPROPERTY(Config, EditAnywhere, Category = "Ocean|Waves", meta = (ClampMin = "1", ClampMax = "8"))

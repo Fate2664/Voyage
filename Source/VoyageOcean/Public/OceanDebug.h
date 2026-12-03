@@ -9,5 +9,6 @@ namespace OceanDebug
 	extern VOYAGEOCEAN_API TAutoConsoleVariable<float> CVarDrawSpacing;
 	extern VOYAGEOCEAN_API TAutoConsoleVariable<float> CVarTimeScale;
 	extern VOYAGEOCEAN_API TAutoConsoleVariable<int32> CVarPaused;
+	extern VOYAGEOCEAN_API TAutoConsoleVariable<int32> CVarFreezeMesh;
 	
 }

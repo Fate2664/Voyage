@@ -10,6 +10,11 @@
 #include "DrawDebugHelpers.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Engine/Texture2D.h"
+#include "RHI.h"
+#include "Misc/App.h"
+#include "UObject/Package.h"
+
 
 UOceanStateSubsystem* UOceanStateSubsystem::Get(const UObject* WorldContext)
 {
@@ -21,6 +26,7 @@ void UOceanStateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	OceanTime = 0.0;
+	EnsureWaveTextures();
 	RefreshFromSettings();
 #if WITH_EDITOR
 	SettingsChangedHandle = GetMutableDefault<UOceanSettings>()->OnSettingChanged().AddUObject(
@@ -36,6 +42,7 @@ void UOceanStateSubsystem::Deinitialize()
 	ActiveQuery.Reset();
 	GerstnerWaves.Reset();
 	FlatQuery.Reset();
+	WaveTexture = nullptr;
 	Super::Deinitialize();
 }
 
@@ -46,6 +53,8 @@ void UOceanStateSubsystem::Tick(float DeltaTime)
 	{
 		OceanTime += static_cast<double>(DeltaTime) * OceanDebug::CVarTimeScale.GetValueOnGameThread();
 	}
+	UploadWaveTexture();
+
 #if !UE_BUILD_SHIPPING
 	DrawDebugStats();
 	DrawDebugSurface();
@@ -67,9 +76,9 @@ void UOceanStateSubsystem::RefreshFromSettings()
 	GerstnerWaves.Reset();
 	if (Settings->bUseTestWaves)
 	{
-		const TArray<FGerstnerWave> Source = Settings->TestWaves.Num() > 0
-			                                     ? Settings->TestWaves
-			                                     : FGerstnerWaveSet::MakeTestWaves();
+		const TArray<FOceanGerstnerWave> Source = Settings->TestWaves.Num() > 0
+			                                          ? Settings->TestWaves
+			                                          : FGerstnerWaveSet::MakeTestWaves();
 		GerstnerWaves = MakeShared<FGerstnerWaveSet>(Source, SeaLevel, Settings->HeightQueryIterations,
 		                                             Settings->MaxSteepnessSum);
 	}
@@ -78,14 +87,92 @@ void UOceanStateSubsystem::RefreshFromSettings()
 	       Seed, SeaLevel,
 	       GerstnerWaves ? GerstnerWaves->Num() : 0,
 	       GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0);
+	UploadWaveTexture();
 }
-
-
 
 double UOceanStateSubsystem::GetWaterHeightAt(const FVector& WorldLocation) const
 {
 	return ActiveQuery->GetHeight(FVector2D(WorldLocation.X, WorldLocation.Y), OceanTime);
 }
+
+#if WITH_EDITOR
+void UOceanStateSubsystem::HandleSettingsChanged(UObject*, FPropertyChangedEvent&)
+{
+	RefreshFromSettings();
+}
+#endif
+
+
+TStatId UOceanStateSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UOceanStateSubsystem, STATGROUP_Tickables);
+}
+
+bool UOceanStateSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE || WorldType == EWorldType::Editor;
+}
+
+#pragma region Wave Texture
+
+FName UOceanStateSubsystem::GetWaveTextureParameterName()
+{
+	static const FName Name(TEXT("OceanWaveData"));
+	return Name;
+}
+
+void UOceanStateSubsystem::EnsureWaveTextures()
+{
+	if (WaveTexture || !FApp::CanEverRender())
+		return;
+
+	constexpr int32 W = FGerstnerWaveSet::MaxGPUWaves;
+	const FName TexName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), TEXT("OceanWaveData"));
+
+	WaveTexture = UTexture2D::CreateTransient(W, 2, PF_A32B32G32R32F, TexName);
+	WaveTexture->Filter = TF_Nearest;
+	WaveTexture->SRGB = false;
+	WaveTexture->AddressX = TA_Clamp;
+	WaveTexture->AddressY = TA_Clamp;
+	WaveTexture->NeverStream = true;
+	WaveTexture->UpdateResource();
+	GPUTexels.SetNumZeroed(W * 2);
+}
+
+void UOceanStateSubsystem::UploadWaveTexture()
+{
+	if (!WaveTexture)
+		return;
+
+	constexpr int32 W = FGerstnerWaveSet::MaxGPUWaves;
+	TArrayView<FLinearColor> Row0(GPUTexels.GetData(), W);
+	TArrayView<FLinearColor> Row1(GPUTexels.GetData() + W, W);
+
+	if (GerstnerWaves && ActiveQuery.Get() == GerstnerWaves.Get())
+	{
+		GPUWaveCount = GerstnerWaves->WriteGPUTexels(OceanTime, Row0, Row1);
+	}
+	else
+	{
+		FMemory::Memzero(GPUTexels.GetData(), GPUTexels.Num() * sizeof(FLinearColor));
+		GPUWaveCount = 0;
+	}
+
+	const uint32 Bytes = GPUTexels.Num() * sizeof(FLinearColor);
+	uint8* Copy = static_cast<uint8*>(FMemory::Malloc(Bytes));
+	FMemory::Memcpy(Copy, GPUTexels.GetData(), Bytes);
+	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, W, 2);
+	WaveTexture->UpdateTextureRegions(0, 1, Region, W * sizeof(FLinearColor), sizeof(FLinearColor), Copy,
+	[](uint8* SrcData, const FUpdateTextureRegion2D* Regions)
+		{
+			FMemory::Free(SrcData);
+			delete Regions;
+		});
+}
+
+#pragma endregion
+
+#pragma region Drawing Debug
 
 void UOceanStateSubsystem::DrawDebugStats() const
 {
@@ -104,11 +191,10 @@ void UOceanStateSubsystem::DrawDebugStats() const
 		                                 OceanDebug::CVarPaused.GetValueOnGameThread() ? TEXT(" PAUSED") : TEXT(""),
 		                                 Seed, SeaState.WindSpeed, SeaState.WindDirection, SeaState.Fetch, TestHeight));
 	GEngine->AddOnScreenDebugMessage(StatsKey + 1, 0.f, FColor::Cyan,
-	FString::Printf(TEXT("Waves=%d  sum(QkA)=%.2f  (%s)"),
-		GerstnerWaves ? GerstnerWaves->Num() : 0,
-		GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
-		GerstnerWaves ? TEXT("Gerstner") : TEXT("Flat")));
-
+	                                 FString::Printf(TEXT("Waves=%d  sum(QkA)=%.2f  (%s)"),
+	                                                 GerstnerWaves ? GerstnerWaves->Num() : 0,
+	                                                 GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
+	                                                 GerstnerWaves ? TEXT("Gerstner") : TEXT("Flat")));
 }
 
 void UOceanStateSubsystem::DrawDebugSurface() const
@@ -121,7 +207,8 @@ void UOceanStateSubsystem::DrawDebugSurface() const
 		return;
 	}
 	const double Spacing = FMath::Max(10.0, static_cast<double>(OceanDebug::CVarDrawSpacing.GetValueOnGameThread()));
-	const int32 HalfCount = FMath::Clamp(FMath::FloorToInt(OceanDebug::CVarDrawExtent.GetValueOnGameThread() / Spacing), 1, 100);
+	const int32 HalfCount = FMath::Clamp(FMath::FloorToInt(OceanDebug::CVarDrawExtent.GetValueOnGameThread() / Spacing),
+	                                     1, 100);
 	const int32 Count = HalfCount * 2 + 1;
 	FVector Centre = FVector::ZeroVector;
 	if (const APlayerController* PC = World->GetFirstPlayerController())
@@ -132,9 +219,9 @@ void UOceanStateSubsystem::DrawDebugSurface() const
 		}
 	}
 	const FVector2D Origin(FMath::GridSnap(Centre.X, Spacing) - HalfCount * Spacing,
-		FMath::GridSnap(Centre.Y, Spacing) - HalfCount * Spacing);
+	                       FMath::GridSnap(Centre.Y, Spacing) - HalfCount * Spacing);
 	const IOceanWaveQuery& Query = *ActiveQuery;
-	
+
 	TArray<FVector> Points;
 	Points.SetNumUninitialized(Count * Count);
 	for (int32 Y = 0; Y < Count; Y++)
@@ -171,24 +258,6 @@ void UOceanStateSubsystem::DrawDebugSurface() const
 		}
 	}
 #endif
-	
-	
 }
 
-#if WITH_EDITOR
-void UOceanStateSubsystem::HandleSettingsChanged(UObject*, FPropertyChangedEvent&)
-{
-	RefreshFromSettings();
-}
-#endif
-
-
-TStatId UOceanStateSubsystem::GetStatId() const
-{
-	RETURN_QUICK_DECLARE_CYCLE_STAT(UOceanStateSubsystem, STATGROUP_Tickables);
-}
-
-bool UOceanStateSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
-{
-	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE || WorldType == EWorldType::Editor;
-}
+#pragma endregion

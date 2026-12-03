@@ -20,4 +20,8 @@ namespace OceanDebug
 	TAutoConsoleVariable<int32> CVarPaused(
 		TEXT("ocean.Paused"), 0,
 		TEXT("Freeze the ocean clock (debug)."), ECVF_Cheat);
+	TAutoConsoleVariable<int32> CVarFreezeMesh(
+	TEXT("ocean.Debug.FreezeMesh"), 0,
+	TEXT("Stop the ocean mesh following the camera (fly out to inspect LOD rings)."), ECVF_Cheat);
+
 }

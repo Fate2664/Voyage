@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "CoreMinimal.h"
 #include "OceanTypes.generated.h"
 
@@ -23,7 +23,7 @@ struct FOceanSurfaceSample
 };
 
 USTRUCT(BlueprintType)
-struct VOYAGEOCEAN_API FGerstnerWave
+struct VOYAGEOCEAN_API FOceanGerstnerWave
 {
 	GENERATED_BODY()
 	

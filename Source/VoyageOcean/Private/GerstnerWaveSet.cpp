@@ -1,6 +1,4 @@
 ﻿#include "GerstnerWaveSet.h"
-#include "GerstnerWaveSet.h"
-
 #include "VoyageOcean.h"
 
 namespace
@@ -9,12 +7,12 @@ namespace
 	constexpr double MaxPhysicalKA = 0.45;
 }
 
-FGerstnerWaveSet::FGerstnerWaveSet(TConstArrayView<FGerstnerWave> InWaves, double InSeaLevel, int32 InHeightIterations,
+FGerstnerWaveSet::FGerstnerWaveSet(TConstArrayView<FOceanGerstnerWave> InWaves, double InSeaLevel, int32 InHeightIterations,
                                    double InMaxSteepnessSum) : SeaLevel(InSeaLevel),
                                                             HeightIterations(FMath::Max(InHeightIterations, 1))
 {
 	Waves.Reserve(InWaves.Num());
-	for (const FGerstnerWave& Wave : InWaves)
+	for (const FOceanGerstnerWave& Wave : InWaves)
 	{
 		if (Wave.WaveLength < 10.f || Wave.Amplitude <= 0.f)
 		{
@@ -53,11 +51,11 @@ FGerstnerWaveSet::FGerstnerWaveSet(TConstArrayView<FGerstnerWave> InWaves, doubl
 	}
 }
 
-TArray<FGerstnerWave> FGerstnerWaveSet::MakeTestWaves()
+TArray<FOceanGerstnerWave> FGerstnerWaveSet::MakeTestWaves()
 {
 	auto Make = [](float Wavelength, float Amplitude, float Direction, float Steepness, float Phase)
 	{
-		FGerstnerWave W;
+		FOceanGerstnerWave W;
 		W.WaveLength = Wavelength;
 		W.Amplitude = Amplitude;
 		W.DirectionDegrees = Direction;
@@ -156,4 +154,28 @@ void FGerstnerWaveSet::Evaluate(const FVector2D& RestXY, double Time, FVector& O
 	{
 		*OutNormal = FVector::CrossProduct(dPdx, dPdy).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
 	}
+}
+
+int32 FGerstnerWaveSet::WriteGPUTexels(double Time, TArrayView<FLinearColor> Row0, TArrayView<FLinearColor> Row1) const
+{
+	check(Row0.Num() == Row1.Num());
+	const int32 Count = FMath::Min(Waves.Num(), Row0.Num());
+	if (Waves.Num() > Row0.Num())
+	{
+		UE_LOG(LogOcean, Warning, TEXT("%d Gerstner waves but GPU supports %d; extra waves not rendered"), Waves.Num(), Row0.Num());
+	}
+	for (int32 i = 0; i < Row0.Num(); ++i)
+	{
+		if (i >= Count)
+		{
+			Row0[i] = FLinearColor::Black;
+			Row1[i] = FLinearColor::Black;
+			continue;
+		}
+		const FWaveRuntime& W = Waves[i];
+		const double PhaseNow = FMath::Fmod(W.Phase - FMath::Fmod(W.Omega * Time, UE_DOUBLE_TWO_PI), UE_DOUBLE_TWO_PI);
+		Row0[i] = FLinearColor(float(W.Dir.X), float(W.Dir.Y), float(W.K), float(W.Omega));
+		Row1[i] = FLinearColor(float(W.Amplitude), float(W.QA), float(PhaseNow), 0.f);
+	}
+	return Count;
 }

@@ -5,6 +5,7 @@
 
 class IOceanWaveQuery;
 class FGerstnerWaveSet;
+class UTexture2D;
 
 UCLASS()
 class VOYAGEOCEAN_API UOceanStateSubsystem : public UTickableWorldSubsystem
@@ -18,11 +19,15 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	virtual bool IsTickableInEditor() const override { return true; }
 	
 	const IOceanWaveQuery& GetWaveQuery() const { return *ActiveQuery; }
 	void SetWaveQuery(TSharedPtr<IOceanWaveQuery> NewQuery);
 	void RefreshFromSettings();
+	static FName GetWaveTextureParameterName();
 	
+	UFUNCTION(BlueprintPure, Category = Ocean)
+	UTexture2D* GetWaveTexture() const { return WaveTexture; }
 	UFUNCTION(BlueprintCallable, Category = Ocean)
 	void SetOceanTime(double NewTime) { OceanTime = NewTime; }
 	UFUNCTION(BlueprintPure, Category = Ocean)
@@ -36,6 +41,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = Ocean)
 	double GetWaterHeightAt(const FVector& WorldLocation) const;
 private:
+	void EnsureWaveTextures();
+	void UploadWaveTexture();
 	void DrawDebugStats() const;
 	void DrawDebugSurface() const;
 #if WITH_EDITOR
@@ -44,6 +51,10 @@ private:
 #endif
 	
 	TSharedPtr<FGerstnerWaveSet> GerstnerWaves;
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> WaveTexture;
+	TArray<FLinearColor> GPUTexels;
+	int32 GPUWaveCount = 0;
 	double OceanTime = 0.0;
 	int32 Seed = 0;
 	double SeaLevel = 0.0;
