@@ -15,7 +15,6 @@
 #include "Misc/App.h"
 #include "UObject/Package.h"
 
-
 UOceanStateSubsystem* UOceanStateSubsystem::Get(const UObject* WorldContext)
 {
 	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
@@ -73,26 +72,53 @@ void UOceanStateSubsystem::RefreshFromSettings()
 	SeaLevel = Settings->SeaLevel;
 	SeaState = Settings->InitialSeaState;
 	FlatQuery = MakeShared<FFlatOceanWaveQuery>(SeaLevel);
-	GerstnerWaves.Reset();
+	RebuildWaves();
+}
+
+void UOceanStateSubsystem::RebuildWaves()
+{
+	const UOceanSettings* Settings = GetDefault<UOceanSettings>();
+	SpectrumInfo = FWaveSpectrumInfo();
+	TArray<FOceanGerstnerWave> Source;
 	if (Settings->bUseTestWaves)
 	{
-		const TArray<FOceanGerstnerWave> Source = Settings->TestWaves.Num() > 0
-			                                          ? Settings->TestWaves
-			                                          : FGerstnerWaveSet::MakeTestWaves();
+		Source = Settings->TestWaves.Num() > 0 ? Settings->TestWaves : FGerstnerWaveSet::MakeTestWaves();
+	}
+	else
+	{
+		Source = FWaveSpectrum(SeaState, Settings->Spectrum).GenerateWaves(Seed, &SpectrumInfo);
+	}
+	if (Source.Num() > 0)
+	{
 		GerstnerWaves = MakeShared<FGerstnerWaveSet>(Source, SeaLevel, Settings->HeightQueryIterations,
 		                                             Settings->MaxSteepnessSum);
 	}
+	else
+	{
+		GerstnerWaves = nullptr;
+	}
 	SetWaveQuery(GerstnerWaves);
-	UE_LOG(LogOcean, Log, TEXT("Ocean refreshed: seed=%d sealevel=%.1f waves=%d steepness=%.2f"),
-	       Seed, SeaLevel,
+	UE_LOG(LogOcean, Log,
+	       TEXT(
+		       "Ocean waves: %s  seed=%d  wind=%.1fm/s @ %.0fdeg  fetch=%.0fkm  waves=%d  sum(QkA)=%.2f  Hs=%.2fm  Tp=%.1fs  Lp=%.0fm"
+	       ),
+	       Settings->bUseTestWaves ? TEXT("TEST") : TEXT("JONSWAP"), Seed,
+	       SeaState.WindSpeed, SeaState.WindDirection, SeaState.Fetch,
 	       GerstnerWaves ? GerstnerWaves->Num() : 0,
-	       GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0);
+	       GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
+	       SpectrumInfo.SignificantHeight / 100.0, SpectrumInfo.PeakPeriod, SpectrumInfo.PeakWavelength / 100.0);
 	UploadWaveTexture();
 }
 
 double UOceanStateSubsystem::GetWaterHeightAt(const FVector& WorldLocation) const
 {
 	return ActiveQuery->GetHeight(FVector2D(WorldLocation.X, WorldLocation.Y), OceanTime);
+}
+
+void UOceanStateSubsystem::SetSeaState(const FOceanSeaState& NewSeaState)
+{
+	SeaState = NewSeaState;
+	RebuildWaves();
 }
 
 #if WITH_EDITOR
@@ -163,11 +189,11 @@ void UOceanStateSubsystem::UploadWaveTexture()
 	FMemory::Memcpy(Copy, GPUTexels.GetData(), Bytes);
 	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, W, 2);
 	WaveTexture->UpdateTextureRegions(0, 1, Region, W * sizeof(FLinearColor), sizeof(FLinearColor), Copy,
-	[](uint8* SrcData, const FUpdateTextureRegion2D* Regions)
-		{
-			FMemory::Free(SrcData);
-			delete Regions;
-		});
+	                                  [](uint8* SrcData, const FUpdateTextureRegion2D* Regions)
+	                                  {
+		                                  FMemory::Free(SrcData);
+		                                  delete Regions;
+	                                  });
 }
 
 #pragma endregion
@@ -191,10 +217,17 @@ void UOceanStateSubsystem::DrawDebugStats() const
 		                                 OceanDebug::CVarPaused.GetValueOnGameThread() ? TEXT(" PAUSED") : TEXT(""),
 		                                 Seed, SeaState.WindSpeed, SeaState.WindDirection, SeaState.Fetch, TestHeight));
 	GEngine->AddOnScreenDebugMessage(StatsKey + 1, 0.f, FColor::Cyan,
-	                                 FString::Printf(TEXT("Waves=%d  sum(QkA)=%.2f  (%s)"),
-	                                                 GerstnerWaves ? GerstnerWaves->Num() : 0,
-	                                                 GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
-	                                                 GerstnerWaves ? TEXT("Gerstner") : TEXT("Flat")));
+	                                 FString::Printf(
+		                                 TEXT("Waves=%d  sum(QkA)=%.2f  Hs=%.2fm  Tp=%.1fs  Lp=%.0fm  (%s)"),
+		                                 GerstnerWaves ? GerstnerWaves->Num() : 0,
+		                                 GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
+		                                 SpectrumInfo.SignificantHeight / 100.0, SpectrumInfo.PeakPeriod,
+		                                 SpectrumInfo.PeakWavelength / 100.0,
+		                                 !GerstnerWaves
+			                                 ? TEXT("Flat")
+			                                 : SpectrumInfo.WaveCount > 0
+			                                 ? TEXT("JONSWAP")
+			                                 : TEXT("Test")));
 }
 
 void UOceanStateSubsystem::DrawDebugSurface() const
@@ -259,5 +292,23 @@ void UOceanStateSubsystem::DrawDebugSurface() const
 	}
 #endif
 }
+
+static FAutoConsoleCommandWithWorldAndArgs GOceanSetWindCommand(
+	TEXT("ocean.SetWind"),
+	TEXT("ocean.SetWind <speed m/s> [direction deg] [fetch km]  - regenerate waves from the spectrum."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
+	{
+		UOceanStateSubsystem* Ocean = World ? World->GetSubsystem<UOceanStateSubsystem>() : nullptr;
+		if (!Ocean || Args.Num() == 0)
+		{
+			return;
+		}
+		FOceanSeaState State = Ocean->GetSeaState();
+		State.WindSpeed = FCString::Atof(*Args[0]);
+		if (Args.Num() > 1) { State.WindDirection = FCString::Atof(*Args[1]); }
+		if (Args.Num() > 2) { State.Fetch = FCString::Atof(*Args[2]); }
+		Ocean->SetSeaState(State);
+	}));
+
 
 #pragma endregion

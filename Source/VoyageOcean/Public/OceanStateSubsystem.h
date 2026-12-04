@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "OceanTypes.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "WaveSpectrum.h"
 #include "OceanStateSubsystem.generated.h"
 
 class IOceanWaveQuery;
@@ -40,9 +41,13 @@ public:
 	const FOceanSeaState& GetSeaState() const { return SeaState; }
 	UFUNCTION(BlueprintPure, Category = Ocean)
 	double GetWaterHeightAt(const FVector& WorldLocation) const;
+	UFUNCTION(BlueprintCallable, Category = Ocean)
+	void SetSeaState(const FOceanSeaState& NewSeaState);
+	const FWaveSpectrumInfo& GetSpectrumInfo() const { return SpectrumInfo; }
 private:
 	void EnsureWaveTextures();
 	void UploadWaveTexture();
+	void RebuildWaves();
 	void DrawDebugStats() const;
 	void DrawDebugSurface() const;
 #if WITH_EDITOR
@@ -51,6 +56,7 @@ private:
 #endif
 	
 	TSharedPtr<FGerstnerWaveSet> GerstnerWaves;
+	FWaveSpectrumInfo SpectrumInfo;
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> WaveTexture;
 	TArray<FLinearColor> GPUTexels;

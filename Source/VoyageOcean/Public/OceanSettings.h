@@ -15,7 +15,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = Ocean)
 	FOceanSeaState InitialSeaState;
 	UPROPERTY(Config, EditAnywhere, Category = "Ocean|Waves")
-	bool bUseTestWaves = true;
+	bool bUseTestWaves = false;
+	UPROPERTY(Config, EditAnywhere, Category = "Ocean|Waves", meta = (EditCondition = "!bUseTestWaves"))
+	FOceanSpectrumSettings Spectrum;
 	UPROPERTY(Config, EditAnywhere, Category = "Ocean|Waves")
 	TArray<FOceanGerstnerWave> TestWaves;
 	UPROPERTY(Config, EditAnywhere, Category = "Ocean|Waves", meta = (ClampMin = "0.1", ClampMax = "1.0"))
