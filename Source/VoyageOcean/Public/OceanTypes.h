@@ -36,6 +36,27 @@ struct VOYAGEOCEAN_API FOceanSpectrumSettings
 	float Choppiness = 0.6f;
 };
 
+USTRUCT(BlueprintType)
+struct VOYAGEOCEAN_API FOceanFFTSettings
+{
+	GENERATED_BODY()
+	//Tile size of each FFT cascade 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "100", Units = "Meters"))
+	float Cascade0Size = 1500.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "10", Units = "Meters"))
+	float Cascade1Size = 233.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "1", Units = "Meters"))
+	float Cascade2Size = 37.f;
+	//Horizontal Displacement
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "0", ClampMax = "4"))
+	float Choppiness = 1.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "0.05", ClampMax = "1"))
+	float FoldLimit = 0.3f;
+	//Option to rescale each cascade so the waves match the wind speed
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT")
+	bool bMatchSpectrumEnergy = true;
+};
+
 //A point on the ocean surface. Used for buoyancy calculations.
 struct FOceanSurfaceSample
 {

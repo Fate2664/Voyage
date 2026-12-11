@@ -7,6 +7,8 @@
 class IOceanWaveQuery;
 class FGerstnerWaveSet;
 class UTexture2D;
+class UTextureRenderTarget2D;
+struct FOceanFFTData;
 
 UCLASS()
 class VOYAGEOCEAN_API UOceanStateSubsystem : public UTickableWorldSubsystem
@@ -29,6 +31,9 @@ public:
 	
 	UFUNCTION(BlueprintPure, Category = Ocean)
 	UTexture2D* GetWaveTexture() const { return WaveTexture; }
+	static FName GetFFTTestParameterName();
+	UFUNCTION(BlueprintPure, Category = Ocean)
+	UTextureRenderTarget2D* GetFFTTestTexture() const { return FFTTestTarget; }
 	UFUNCTION(BlueprintCallable, Category = Ocean)
 	void SetOceanTime(double NewTime) { OceanTime = NewTime; }
 	UFUNCTION(BlueprintPure, Category = Ocean)
@@ -44,9 +49,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Ocean)
 	void SetSeaState(const FOceanSeaState& NewSeaState);
 	const FWaveSpectrumInfo& GetSpectrumInfo() const { return SpectrumInfo; }
+	const FOceanFFTData* GetFFTData() const { return FFTData.Get(); }
 private:
 	void EnsureWaveTextures();
 	void UploadWaveTexture();
+	void EnsureFTTTestTarget();
+	void DispatchFFTTest();
 	void RebuildWaves();
 	void DrawDebugStats() const;
 	void DrawDebugSurface() const;
@@ -56,9 +64,12 @@ private:
 #endif
 	
 	TSharedPtr<FGerstnerWaveSet> GerstnerWaves;
+	TSharedPtr<const FOceanFFTData> FFTData;
 	FWaveSpectrumInfo SpectrumInfo;
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> WaveTexture;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> FFTTestTarget;
 	TArray<FLinearColor> GPUTexels;
 	int32 GPUWaveCount = 0;
 	double OceanTime = 0.0;

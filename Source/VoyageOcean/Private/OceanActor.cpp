@@ -18,6 +18,9 @@ namespace
 {
 	const FName LODCenterParam(TEXT("OceanLODCenter"));
 	const FName LODParamsParam(TEXT("OceanLODParams"));
+	const FName WindParam(TEXT("OceanWind"));
+	const FName TimeParam(TEXT("OceanTime"));
+	const FName PeakParam(TEXT("OceanPeak"));
 }
 
 
@@ -55,6 +58,18 @@ void AOceanActor::UpdateFollow()
 	if (MID)
 	{
 		MID->SetVectorParameterValue(LODCenterParam, FLinearColor(float(View.X), float(View.Y), 0.f, 0.f));
+		if (Ocean)
+		{
+			const FOceanSeaState& Sea = Ocean->GetSeaState();
+			const double Rad = FMath::DegreesToRadians(double(Sea.WindDirection));
+			MID->SetVectorParameterValue(WindParam, FLinearColor(float(FMath::Cos(Rad)), float(FMath::Sin(Rad)),
+			                                                     Sea.WindSpeed,
+			                                                     float(Ocean->GetSpectrumInfo().SignificantHeight)));
+			MID->SetScalarParameterValue(TimeParam, float(Ocean->GetOceanTime()));
+			const FWaveSpectrumInfo& Info = Ocean->GetSpectrumInfo();
+			const double PeakSpeed = Info.PeakPeriod > 0.0 ? (Info.PeakWavelength / 100.0) / Info.PeakPeriod : 8.0; // m/s
+			MID->SetVectorParameterValue(PeakParam, FLinearColor(float(PeakSpeed), float(Info.PeakPeriod), 0.f, 0.f));
+		}
 	}
 }
 
@@ -101,7 +116,9 @@ void AOceanActor::EnsureSetup()
 		bTextureBound = false;
 	}
 	Mesh->SetMaterial(0, MID);
-	MID->SetVectorParameterValue(LODParamsParam, FLinearColor(InnerSpacing, float(InnerHalfSize), float(SnapStep * 0.5),MinSamplesPerWave));
+	MID->SetVectorParameterValue(LODParamsParam,
+	                             FLinearColor(InnerSpacing, float(InnerHalfSize), float(SnapStep * 0.5),
+	                                          MinSamplesPerWave));
 	if (!bTextureBound)
 	{
 		const UOceanStateSubsystem* Ocean = UOceanStateSubsystem::Get(this);
@@ -146,12 +163,12 @@ void AOceanActor::BuildMesh()
 {
 	const int32 N = FMath::Max(16, GridResolution / 4 * 4);
 	int32 Levels = FMath::Max(1, NumLevels);
-	
+
 	while (Levels > 1 && (1 << (Levels - 1)) > N)
 	{
 		Levels--;
 	}
-	
+
 	InnerHalfSize = 0.5 * N * InnerSpacing;
 	SnapStep = InnerSpacing * double(1 << (Levels - 1));
 	TArray<FVector> Verts;
@@ -160,7 +177,7 @@ void AOceanActor::BuildMesh()
 	Verts.Reserve(Levels * (N + 1) * (N + 1));
 	Normals.Reserve(Verts.Max());
 	Tris.Reserve(Levels * N * N * 6);
-	
+
 	auto AddTri = [&](int32 A, int32 B, int32 C)
 	{
 		const FVector& PA = Verts[A];
@@ -199,8 +216,8 @@ void AOceanActor::BuildMesh()
 				int32 SY = Y;
 				if (bOuterSeam)
 				{
-					if ((Y == 0|| Y == N) && (X & 1)) { SX = X - 1;}
-					if ((X == 0|| X == N) && (Y & 1)) { SY = Y - 1;}
+					if ((Y == 0 || Y == N) && (X & 1)) { SX = X - 1; }
+					if ((X == 0 || X == N) && (Y & 1)) { SY = Y - 1; }
 				}
 				Slot = Verts.Add(FVector(-Half + SX * S, -Half + SY * S, 0.0));
 				Normals.Add(FVector::UpVector);
@@ -233,7 +250,7 @@ void AOceanActor::BuildMesh()
 		for (int32 Y = N; Y > 0; Y--) { Perimeter.Add(Index[Y * (N + 1) + 0]); }
 		const double Scale = SkirtDistance / LastHalf;
 		TArray<int32> Far;
-		
+
 		for (int32 Inner : Perimeter)
 		{
 			const FVector P = Verts[Inner];
@@ -253,6 +270,6 @@ void AOceanActor::BuildMesh()
 	Normals.Add(FVector::UpVector);
 	Mesh->ClearAllMeshSections();
 	Mesh->CreateMeshSection(0, Verts, Tris, Normals, {}, {}, {}, false);
-	UE_LOG(LogOcean, Log, TEXT("Ocean mesh: %d levels, %d verts, %d tris, snap %.0fcm, extent %.0fm"), 
-		Levels, Verts.Num(), Tris.Num() / 3, SnapStep, LastHalf / 100.0);
+	UE_LOG(LogOcean, Log, TEXT("Ocean mesh: %d levels, %d verts, %d tris, snap %.0fcm, extent %.0fm"),
+	       Levels, Verts.Num(), Tris.Num() / 3, SnapStep, LastHalf / 100.0);
 }

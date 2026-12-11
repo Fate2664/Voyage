@@ -73,6 +73,7 @@ TArray<FOceanGerstnerWave> FWaveSpectrum::GenerateWaves(int32 Seed, FWaveSpectru
 	TArray<FOceanGerstnerWave> Waves;
 	Waves.Reserve(Count);
 	double M0 = 0.0;
+	double SumKA = 0.0;
 	for (int32 i = 0; i < Count; i++)
 	{
 		FRandomStream Rng(HashCombine(GetTypeHash(Seed), GetTypeHash(i)));
@@ -86,14 +87,19 @@ TArray<FOceanGerstnerWave> FWaveSpectrum::GenerateWaves(int32 Seed, FWaveSpectru
 		M0 += Energy;
 		const double Amp = FMath::Sqrt(2.0 * Energy);
 		const double K = Omega * Omega / G;
+		SumKA += K * Amp;
 		const double Theta = WindRad + SampleSpreadAngle(DirU, SpreadingExponent(Omega));
 		FOceanGerstnerWave Wave;
 		Wave.WaveLength = float(UE_DOUBLE_TWO_PI / K * 100.0 );
 		Wave.Amplitude = float (Amp * 100.0);
 		Wave.DirectionDegrees = float(FMath::RadiansToDegrees(Theta));
 		Wave.PhaseDegrees = float(Phase);
-		Wave.Steepness = float(FMath::Clamp(Settings.Choppiness / FMath::Max(1e-6, K * Amp * Count), 0.0, 1.0));
 		Waves.Add(Wave);
+	}
+	const float Q = float(FMath::Clamp(Settings.Choppiness / FMath::Max(1e-6, SumKA), 0.0, 1.0));
+	for (FOceanGerstnerWave& W : Waves)
+	{
+		W.Steepness = Q;
 	}
 	if (OutInfo)
 	{

@@ -1,5 +1,4 @@
 ﻿#include "OceanStateSubsystem.h"
-
 #include "IOceanWaveQuery.h"
 #include "OceanDebug.h"
 #include "OceanSettings.h"
@@ -12,37 +11,30 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Texture2D.h"
 #include "RHI.h"
+#include "VoyageOceanShaders.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Misc/App.h"
 #include "UObject/Package.h"
+#include "VoyageOceanShaders.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "TextureResource.h"
+#include "RenderGraphBuilder.h"
+#include "PooledRenderTarget.h"
+#include "RenderingThread.h"
+#include "OceanFFTSpectrum.h"
 
-UOceanStateSubsystem* UOceanStateSubsystem::Get(const UObject* WorldContext)
-{
-	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
-	return World ? World->GetSubsystem<UOceanStateSubsystem>() : nullptr;
-}
 
 void UOceanStateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	OceanTime = 0.0;
 	EnsureWaveTextures();
+	EnsureFTTTestTarget();
 	RefreshFromSettings();
 #if WITH_EDITOR
 	SettingsChangedHandle = GetMutableDefault<UOceanSettings>()->OnSettingChanged().AddUObject(
 		this, &UOceanStateSubsystem::HandleSettingsChanged);
 #endif
-}
-
-void UOceanStateSubsystem::Deinitialize()
-{
-#if WITH_EDITOR
-	GetMutableDefault<UOceanSettings>()->OnSettingChanged().Remove(SettingsChangedHandle);
-#endif
-	ActiveQuery.Reset();
-	GerstnerWaves.Reset();
-	FlatQuery.Reset();
-	WaveTexture = nullptr;
-	Super::Deinitialize();
 }
 
 void UOceanStateSubsystem::Tick(float DeltaTime)
@@ -53,16 +45,11 @@ void UOceanStateSubsystem::Tick(float DeltaTime)
 		OceanTime += static_cast<double>(DeltaTime) * OceanDebug::CVarTimeScale.GetValueOnGameThread();
 	}
 	UploadWaveTexture();
-
+	DispatchFFTTest();
 #if !UE_BUILD_SHIPPING
 	DrawDebugStats();
 	DrawDebugSurface();
 #endif
-}
-
-void UOceanStateSubsystem::SetWaveQuery(TSharedPtr<IOceanWaveQuery> NewQuery)
-{
-	ActiveQuery = NewQuery.IsValid() ? NewQuery : FlatQuery;
 }
 
 void UOceanStateSubsystem::RefreshFromSettings()
@@ -107,37 +94,67 @@ void UOceanStateSubsystem::RebuildWaves()
 	       GerstnerWaves ? GerstnerWaves->Num() : 0,
 	       GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
 	       SpectrumInfo.SignificantHeight / 100.0, SpectrumInfo.PeakPeriod, SpectrumInfo.PeakWavelength / 100.0);
+	FFTData.Reset();
+	if (Settings->bUseFFT && !Settings->bUseTestWaves)
+	{
+		FFTData = MakeShared<FOceanFFTData>(FOceanFFTSpectrum::Build(SeaState, Settings->Spectrum, Settings->FFT, Seed));
+		FOceanFFTSpectrum::LogSummary(*FFTData, SpectrumInfo.SignificantHeight);
+	}
 	UploadWaveTexture();
 }
 
-double UOceanStateSubsystem::GetWaterHeightAt(const FVector& WorldLocation) const
+#pragma region FFT Test 
+
+FName UOceanStateSubsystem::GetFFTTestParameterName()
 {
-	return ActiveQuery->GetHeight(FVector2D(WorldLocation.X, WorldLocation.Y), OceanTime);
+	static const FName Name(TEXT("OceanFFTTest"));
+	return Name;
 }
 
-void UOceanStateSubsystem::SetSeaState(const FOceanSeaState& NewSeaState)
+void UOceanStateSubsystem::EnsureFTTTestTarget()
 {
-	SeaState = NewSeaState;
-	RebuildWaves();
+	if (FFTTestTarget || !FApp::CanEverRender())
+	{
+		return;
+	}
+	FFTTestTarget = NewObject<UTextureRenderTarget2D>(this, TEXT("OceanFFTTest"), RF_Transient);
+	FFTTestTarget->RenderTargetFormat = RTF_RGBA16f;
+	FFTTestTarget->bSupportsUAV = true;
+	FFTTestTarget->bAutoGenerateMips = false;
+	FFTTestTarget->AddressX = TA_Wrap;
+	FFTTestTarget->AddressY = TA_Wrap;
+	FFTTestTarget->ClearColor = FLinearColor::Black;
+	FFTTestTarget->InitAutoFormat(256, 256);
+	FFTTestTarget->UpdateResourceImmediate(true);
 }
 
-#if WITH_EDITOR
-void UOceanStateSubsystem::HandleSettingsChanged(UObject*, FPropertyChangedEvent&)
+void UOceanStateSubsystem::DispatchFFTTest()
 {
-	RefreshFromSettings();
+	if (!FFTTestTarget)
+	{
+		return;
+	}
+	FTextureRenderTargetResource* Resource = FFTTestTarget->GameThread_GetRenderTargetResource();
+	if (!Resource)
+	{
+		return;
+	}
+	const float Time = float(FMath::Fmod(OceanTime, 1000.0));
+	ENQUEUE_RENDER_COMMAND(OceanFFTTest)([Resource, Time](FRHICommandListImmediate& RHICmdList)
+	{
+		FRHITexture* Texture = Resource->GetRenderTargetTexture().GetReference();
+		if (!Texture)
+		{
+			return;
+		}
+		FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("OceanFFTTest"));
+		const FRDGTextureRef Output = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Texture, TEXT("OceanFFTTest")));
+		OceanShaders::AddTestPatternPass(GraphBuilder, Output, Time);
+		GraphBuilder.Execute();
+	});
 }
-#endif
 
-
-TStatId UOceanStateSubsystem::GetStatId() const
-{
-	RETURN_QUICK_DECLARE_CYCLE_STAT(UOceanStateSubsystem, STATGROUP_Tickables);
-}
-
-bool UOceanStateSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
-{
-	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE || WorldType == EWorldType::Editor;
-}
+#pragma endregion
 
 #pragma region Wave Texture
 
@@ -196,6 +213,49 @@ void UOceanStateSubsystem::UploadWaveTexture()
 	                                  });
 }
 
+#pragma endregion
+
+#pragma region Helper Methods
+
+UOceanStateSubsystem* UOceanStateSubsystem::Get(const UObject* WorldContext)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	return World ? World->GetSubsystem<UOceanStateSubsystem>() : nullptr;
+}
+
+void UOceanStateSubsystem::SetWaveQuery(TSharedPtr<IOceanWaveQuery> NewQuery)
+{
+	ActiveQuery = NewQuery.IsValid() ? NewQuery : FlatQuery;
+}
+
+double UOceanStateSubsystem::GetWaterHeightAt(const FVector& WorldLocation) const
+{
+	return ActiveQuery->GetHeight(FVector2D(WorldLocation.X, WorldLocation.Y), OceanTime);
+}
+
+void UOceanStateSubsystem::SetSeaState(const FOceanSeaState& NewSeaState)
+{
+	SeaState = NewSeaState;
+	RebuildWaves();
+}
+
+#if WITH_EDITOR
+void UOceanStateSubsystem::HandleSettingsChanged(UObject*, FPropertyChangedEvent&)
+{
+	RefreshFromSettings();
+}
+#endif
+
+
+TStatId UOceanStateSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UOceanStateSubsystem, STATGROUP_Tickables);
+}
+
+bool UOceanStateSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE || WorldType == EWorldType::Editor;
+}
 #pragma endregion
 
 #pragma region Drawing Debug
@@ -312,3 +372,18 @@ static FAutoConsoleCommandWithWorldAndArgs GOceanSetWindCommand(
 
 
 #pragma endregion
+
+void UOceanStateSubsystem::Deinitialize()
+{
+#if WITH_EDITOR
+	GetMutableDefault<UOceanSettings>()->OnSettingChanged().Remove(SettingsChangedHandle);
+#endif
+	ActiveQuery.Reset();
+	GerstnerWaves.Reset();
+	FlatQuery.Reset();
+	FFTData.Reset();
+	WaveTexture = nullptr;
+	FFTTestTarget = nullptr;
+	Super::Deinitialize();
+}
+

@@ -1,4 +1,4 @@
-﻿
+﻿#pragma once
 #include "CoreMinimal.h"
 #include "OceanTypes.h"
 #include "Components/SceneComponent.h"

@@ -24,4 +24,8 @@ public:
 	float MaxSteepnessSum = 0.9f;
 	UPROPERTY(Config, EditAnywhere, Category = "Ocean|Waves", meta = (ClampMin = "1", ClampMax = "8"))
 	int32 HeightQueryIterations = 4;
+	UPROPERTY(Config, EditAnywhere, Category = "Ocean|FFT")
+	bool bUseFFT = false;
+	UPROPERTY(Config, EditAnywhere, Category = "Ocean|FFT", meta = (EditCondition = "bUseFFT"))
+	FOceanFFTSettings FFT;
 };

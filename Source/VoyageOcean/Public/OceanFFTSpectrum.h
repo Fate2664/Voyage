@@ -1,0 +1,38 @@
+﻿#pragma once
+
+#include "CoreMinimal.h"
+#include "OceanTypes.h"
+
+struct VOYAGEOCEAN_API FOceanFFTCascade
+{
+	double TileSize = 0.0;
+	double KMin = 0.0;
+	double KMax = 0.0;
+	double SignificantHeight = 0.0;
+	double RMSSlope = 0.0;
+	float Choppiness = 0.f;
+	bool bFoldLimit = false;
+	int32 ActiveModes = 0;
+};
+
+struct VOYAGEOCEAN_API FOceanFFTData
+{
+	static constexpr int32 Size = 256;
+	static constexpr int32 NumCascades = 3;
+	static constexpr int32 TexelsPerCascade = Size * Size;
+	static constexpr double LoopPeriod = 1000.0;
+	TArray<FVector4f> H0;
+	TArray<float> Omega;
+	FOceanFFTCascade Cascades[NumCascades];
+	double SignificantHeight = 0.0;
+	double ExpectedSignificantHeight = 0.0;
+	double BuildMs = 0.0;
+};
+
+class VOYAGEOCEAN_API FOceanFFTSpectrum
+{
+public:
+	static FOceanFFTData Build(const FOceanSeaState& SeaState, const FOceanSpectrumSettings& SpectrumSettings,
+	                           const FOceanFFTSettings& FFTSettings, int32 Seed);
+	static void LogSummary(const FOceanFFTData& Data, double GerstnerSignificantHeight);
+};

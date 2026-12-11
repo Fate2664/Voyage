@@ -4,6 +4,8 @@
 #include "Components/MeshComponent.h"
 #include "Engine/Texture.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/TextureRenderTarget2D.h"
+
 
 
 UOceanMaterialBinderComponent::UOceanMaterialBinderComponent()
@@ -26,6 +28,8 @@ void UOceanMaterialBinderComponent::BeginPlay()
 			if (UMaterialInstanceDynamic* MID = Mesh->CreateAndSetMaterialInstanceDynamic(i))
 			{
 				MID->SetTextureParameterValue(UOceanStateSubsystem::GetWaveTextureParameterName(), WaveTexture);
+				MID->SetTextureParameterValue(UOceanStateSubsystem::GetFFTTestParameterName(),
+							  Ocean ? Ocean->GetFFTTestTexture() : nullptr);
 			}
 		}
 	}
