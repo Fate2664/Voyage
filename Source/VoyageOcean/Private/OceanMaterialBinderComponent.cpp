@@ -21,6 +21,11 @@ void UOceanMaterialBinderComponent::BeginPlay()
 	UTexture2D* WaveTexture = Ocean ? Ocean->GetWaveTexture() : nullptr;
 	TArray<UMeshComponent*> WaveMeshes;
 	GetOwner()->GetComponents<UMeshComponent>(WaveMeshes);
+	UTexture* DebugTexture = nullptr;
+	if (Ocean)
+	{
+		DebugTexture = bDebugDerivatives ? Ocean->GetFFTDerivatives(DebugCascade) : Ocean->GetFFTDisplacement(DebugCascade);
+	}
 	for (UMeshComponent* Mesh : WaveMeshes)
 	{
 		for (int32 i = 0; i < Mesh->GetNumMaterials(); i++)
@@ -28,8 +33,7 @@ void UOceanMaterialBinderComponent::BeginPlay()
 			if (UMaterialInstanceDynamic* MID = Mesh->CreateAndSetMaterialInstanceDynamic(i))
 			{
 				MID->SetTextureParameterValue(UOceanStateSubsystem::GetWaveTextureParameterName(), WaveTexture);
-				MID->SetTextureParameterValue(UOceanStateSubsystem::GetFFTTestParameterName(),
-							  Ocean ? Ocean->GetFFTTestTexture() : nullptr);
+				MID->SetTextureParameterValue(TEXT("OceanFFTDebug"), DebugTexture);
 			}
 		}
 	}

@@ -11,6 +11,11 @@ class VOYAGEOCEAN_API UOceanMaterialBinderComponent : public UActorComponent
 
 public:
 	UOceanMaterialBinderComponent();
+	
+	UPROPERTY(EditAnywhere, Category = "Ocean|Debug", meta = (ClampMin = "0", ClampMax = "2"))
+	int32 DebugCascade = 0;
+	UPROPERTY(EditAnywhere, Category = "Ocean|Debug")
+	bool bDebugDerivatives = false;
 
 protected:
 	virtual void BeginPlay() override;

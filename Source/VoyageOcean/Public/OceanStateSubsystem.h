@@ -8,6 +8,7 @@ class IOceanWaveQuery;
 class FGerstnerWaveSet;
 class UTexture2D;
 class UTextureRenderTarget2D;
+class FOceanFFTRenderer;
 struct FOceanFFTData;
 
 UCLASS()
@@ -28,12 +29,11 @@ public:
 	void SetWaveQuery(TSharedPtr<IOceanWaveQuery> NewQuery);
 	void RefreshFromSettings();
 	static FName GetWaveTextureParameterName();
+	UTextureRenderTarget2D* GetFFTDisplacement(int32 Cascade) const;
+	UTextureRenderTarget2D* GetFFTDerivatives(int32 Cascade) const;
 	
 	UFUNCTION(BlueprintPure, Category = Ocean)
 	UTexture2D* GetWaveTexture() const { return WaveTexture; }
-	static FName GetFFTTestParameterName();
-	UFUNCTION(BlueprintPure, Category = Ocean)
-	UTextureRenderTarget2D* GetFFTTestTexture() const { return FFTTestTarget; }
 	UFUNCTION(BlueprintCallable, Category = Ocean)
 	void SetOceanTime(double NewTime) { OceanTime = NewTime; }
 	UFUNCTION(BlueprintPure, Category = Ocean)
@@ -53,8 +53,9 @@ public:
 private:
 	void EnsureWaveTextures();
 	void UploadWaveTexture();
-	void EnsureFTTTestTarget();
-	void DispatchFFTTest();
+	void EnsureFFTTargets();
+	void UploadFTTSpectrum();
+	void DispatchFFT();
 	void RebuildWaves();
 	void DrawDebugStats() const;
 	void DrawDebugSurface() const;
@@ -69,7 +70,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> WaveTexture;
 	UPROPERTY(Transient)
-	TObjectPtr<UTextureRenderTarget2D> FFTTestTarget;
+	TArray<TObjectPtr<UTextureRenderTarget2D>> FFTDisplacement;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextureRenderTarget2D>> FFTDerivatives;
+	TSharedPtr<FOceanFFTRenderer> FFTRenderer;
 	TArray<FLinearColor> GPUTexels;
 	int32 GPUWaveCount = 0;
 	double OceanTime = 0.0;

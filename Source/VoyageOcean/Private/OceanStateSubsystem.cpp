@@ -7,15 +7,15 @@
 #include "Engine/World.h"
 #include "GerstnerWaveSet.h"
 #include "DrawDebugHelpers.h"
+#include "OceanFFTRenderer.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Texture2D.h"
 #include "RHI.h"
-#include "VoyageOceanShaders.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Misc/App.h"
 #include "UObject/Package.h"
-#include "VoyageOceanShaders.h"
+#include "OceanFFTSpectrum.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "TextureResource.h"
 #include "RenderGraphBuilder.h"
@@ -23,13 +23,16 @@
 #include "RenderingThread.h"
 #include "OceanFFTSpectrum.h"
 
+static_assert(
+	FOceanFFTRenderer::Size == FOceanFFTData::Size && FOceanFFTRenderer::NumCascades == FOceanFFTData::NumCascades,
+	"CPU spectrum and GPU renderer disagree on FFT size");
 
 void UOceanStateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	OceanTime = 0.0;
 	EnsureWaveTextures();
-	EnsureFTTTestTarget();
+	EnsureFFTTargets();
 	RefreshFromSettings();
 #if WITH_EDITOR
 	SettingsChangedHandle = GetMutableDefault<UOceanSettings>()->OnSettingChanged().AddUObject(
@@ -45,7 +48,7 @@ void UOceanStateSubsystem::Tick(float DeltaTime)
 		OceanTime += static_cast<double>(DeltaTime) * OceanDebug::CVarTimeScale.GetValueOnGameThread();
 	}
 	UploadWaveTexture();
-	DispatchFFTTest();
+	DispatchFFT();
 #if !UE_BUILD_SHIPPING
 	DrawDebugStats();
 	DrawDebugSurface();
@@ -97,59 +100,117 @@ void UOceanStateSubsystem::RebuildWaves()
 	FFTData.Reset();
 	if (Settings->bUseFFT && !Settings->bUseTestWaves)
 	{
-		FFTData = MakeShared<FOceanFFTData>(FOceanFFTSpectrum::Build(SeaState, Settings->Spectrum, Settings->FFT, Seed));
+		FFTData = MakeShared<
+			FOceanFFTData>(FOceanFFTSpectrum::Build(SeaState, Settings->Spectrum, Settings->FFT, Seed));
 		FOceanFFTSpectrum::LogSummary(*FFTData, SpectrumInfo.SignificantHeight);
+		UploadFTTSpectrum();
 	}
 	UploadWaveTexture();
 }
 
-#pragma region FFT Test 
+#pragma region FFT Test
 
-FName UOceanStateSubsystem::GetFFTTestParameterName()
+namespace 
 {
-	static const FName Name(TEXT("OceanFFTTest"));
-	return Name;
+	UTextureRenderTarget2D* MakeFFTTarget(UObject* Outer, const FString& Name, ETextureRenderTargetFormat Format)
+	{
+		UTextureRenderTarget2D* Target = NewObject<UTextureRenderTarget2D>(Outer, *Name, RF_Transient);
+		Target->RenderTargetFormat = Format;
+		Target->bSupportsUAV = true;
+		Target->bAutoGenerateMips = true;
+		Target->MipsSamplerFilter = TF_Bilinear;
+		Target->MipsAddressU = TA_Wrap;
+		Target->MipsAddressV = TA_Wrap;
+		Target->AddressX = TA_Wrap;
+		Target->AddressY = TA_Wrap;
+		Target->Filter = TF_Trilinear;
+		Target->ClearColor = FLinearColor::Transparent;
+		Target->InitAutoFormat(FOceanFFTRenderer::Size, FOceanFFTRenderer::Size);
+		Target->UpdateResourceImmediate(true);
+		return Target;
+	}
 }
 
-void UOceanStateSubsystem::EnsureFTTTestTarget()
+UTextureRenderTarget2D* UOceanStateSubsystem::GetFFTDisplacement(int32 Cascade) const
 {
-	if (FFTTestTarget || !FApp::CanEverRender())
-	{
-		return;
-	}
-	FFTTestTarget = NewObject<UTextureRenderTarget2D>(this, TEXT("OceanFFTTest"), RF_Transient);
-	FFTTestTarget->RenderTargetFormat = RTF_RGBA16f;
-	FFTTestTarget->bSupportsUAV = true;
-	FFTTestTarget->bAutoGenerateMips = false;
-	FFTTestTarget->AddressX = TA_Wrap;
-	FFTTestTarget->AddressY = TA_Wrap;
-	FFTTestTarget->ClearColor = FLinearColor::Black;
-	FFTTestTarget->InitAutoFormat(256, 256);
-	FFTTestTarget->UpdateResourceImmediate(true);
+	return FFTDisplacement.IsValidIndex(Cascade) ? FFTDisplacement[Cascade].Get() : nullptr;
 }
 
-void UOceanStateSubsystem::DispatchFFTTest()
+UTextureRenderTarget2D* UOceanStateSubsystem::GetFFTDerivatives(int32 Cascade) const
 {
-	if (!FFTTestTarget)
+	return FFTDerivatives.IsValidIndex(Cascade) ? FFTDerivatives[Cascade].Get() : nullptr;
+}
+
+void UOceanStateSubsystem::EnsureFFTTargets()
+{
+	if (FFTRenderer || !FApp::CanEverRender())
 	{
 		return;
 	}
-	FTextureRenderTargetResource* Resource = FFTTestTarget->GameThread_GetRenderTargetResource();
-	if (!Resource)
+	FFTRenderer = MakeShared<FOceanFFTRenderer>();
+	for (int32 C = 0; C < FOceanFFTRenderer::NumCascades; C++)
+	{
+		FFTDisplacement.Add(MakeFFTTarget(this, FString::Printf(TEXT("OceanFFTDisp%d"), C), RTF_RGBA32f));
+		FFTDerivatives.Add(MakeFFTTarget(this, FString::Printf(TEXT("OceanFFTDeriv%d"), C), RTF_RGBA32f));
+	}
+}
+
+void UOceanStateSubsystem::UploadFTTSpectrum()
+{
+	if (!FFTRenderer || !FFTData)
 	{
 		return;
 	}
-	const float Time = float(FMath::Fmod(OceanTime, 1000.0));
-	ENQUEUE_RENDER_COMMAND(OceanFFTTest)([Resource, Time](FRHICommandListImmediate& RHICmdList)
+	ENQUEUE_RENDER_COMMAND(OceanFFTUpload)([Renderer = FFTRenderer, Data = FFTData](FRHICommandListImmediate& RHICmdList)
 	{
-		FRHITexture* Texture = Resource->GetRenderTargetTexture().GetReference();
-		if (!Texture)
+		FRDGBuilder GraphBulder(RHICmdList, RDG_EVENT_NAME("OceanFFTUpload"));
+		Renderer->SetSpectrum(GraphBulder, Data->H0, Data->Omega);
+		GraphBulder.Execute();
+	});
+}
+
+void UOceanStateSubsystem::DispatchFFT()
+{
+	if (!FFTRenderer || !FFTData || FFTDisplacement.Num() != FOceanFFTRenderer::NumCascades)
+	{
+		return;
+	}
+	
+	FOceanFFTFrame Frame;
+	Frame.Time = float(FMath::Fmod(OceanTime, FOceanFFTData::LoopPeriod));
+	TArray<FTextureRenderTargetResource*, TInlineAllocator<6>> Resources;
+	for (int32 C = 0; C < FOceanFFTRenderer::NumCascades; C++)
+	{
+		Frame.TileSizes[C] = float(FFTData->Cascades[C].TileSize);
+		Frame.Choppiness[C] = FFTData->Cascades[C].Choppiness;
+		Resources.Add(FFTDisplacement[C] ? FFTDisplacement[C]->GameThread_GetRenderTargetResource() : nullptr);
+	}
+	for (int32 C = 0; C < FOceanFFTRenderer::NumCascades; C++)
+	{
+		Resources.Add(FFTDerivatives[C] ? FFTDerivatives[C]->GameThread_GetRenderTargetResource() : nullptr);
+	}
+	if (Resources.Contains(nullptr))
+	{
+		return;
+	}
+	ENQUEUE_RENDER_COMMAND(OceanFFT)([Renderer = FFTRenderer, Frame, Resources](FRHICommandListImmediate& RHICmdList)
+	{
+		FRHITexture* RHITextures[6];
+		for (int32 i = 0; i < 6; i++)
 		{
-			return;
+			RHITextures[i] = Resources[i]->GetRenderTargetTexture().GetReference();
+			if (!RHITextures[i])
+			{
+				return;
+			}
 		}
-		FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("OceanFFTTest"));
-		const FRDGTextureRef Output = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Texture, TEXT("OceanFFTTest")));
-		OceanShaders::AddTestPatternPass(GraphBuilder, Output, Time);
+		FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("OceanFFT"));
+		FRDGTextureRef Textures[6];
+		for (int32 i = 0; i < 6; i++)
+		{
+			Textures[i] = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(RHITextures[i], TEXT("OceanFFT.Target")));
+		}
+		Renderer->AddPasses(GraphBuilder, Frame, MakeArrayView(Textures, 3), MakeArrayView(Textures + 3, 3));
 		GraphBuilder.Execute();
 	});
 }
@@ -383,7 +444,15 @@ void UOceanStateSubsystem::Deinitialize()
 	FlatQuery.Reset();
 	FFTData.Reset();
 	WaveTexture = nullptr;
-	FFTTestTarget = nullptr;
+	if (FFTRenderer)
+	{
+		ENQUEUE_RENDER_COMMAND(OceanFFTRelease)([Renderer = MoveTemp(FFTRenderer)](FRHICommandListImmediate&) mutable
+		{
+			Renderer.Reset();
+		});
+	}
+	FFTDisplacement.Empty();
+	FFTDerivatives.Empty();
+
 	Super::Deinitialize();
 }
-

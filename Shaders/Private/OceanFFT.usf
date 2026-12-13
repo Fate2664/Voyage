@@ -1,0 +1,103 @@
+﻿#include "/Engine/Public/Platform.ush"
+#define FFT_SIZE 256
+#define LOG2_FFT_SIZE 8
+static const float TWO_PI = 6.28318530718;
+float2 ComplexMul(float2 A, float2 B) { return float2(A.x * B.x - A.y * B.y, A.x * B.y + A.y * B.x); }
+float2 MulI(float2 A) { return float2(-A.y, A.x); }
+
+StructuredBuffer<float4> H0;
+StructuredBuffer<float> Omega;
+float Time;
+float4 TileSizes;
+RWTexture2DArray<float4> SpectrumOut;
+
+[numthreads(8, 8, 1)]
+void TimeSpectrumCS(uint3 Id: SV_DispatchThreadID)
+{
+	const uint Cascade = Id.z;
+	const uint Index = (Cascade * FFT_SIZE + Id.y) * FFT_SIZE + Id.x;
+	const float4 H = H0[Index];
+	float S, C;
+	sincos(fmod(Omega[Index] * Time, TWO_PI), S, C);
+	const float2 Ht = ComplexMul(H.xy, float2(C, -S)) + ComplexMul(H.zw, float2(C, S));
+	int2 Signed = int2(Id.xy);
+	if (Signed.x >= FFT_SIZE / 2) { Signed.x -= FFT_SIZE; }
+	if (Signed.y >= FFT_SIZE / 2) { Signed.y -= FFT_SIZE; }
+	const float2 K = TWO_PI * float2(Signed) / TileSizes[Cascade];
+	const float KLen = length(K);
+	const float InvK = KLen > 0.0 ? 1.0 / KLen : 0.0;
+	const float2 IH = MulI(Ht);
+	const float2 Dx = IH * (K.x * InvK);
+	const float2 Dy = IH * (K.y * InvK);
+	const float2 Dzx = IH * K.x;
+	const float2 Dzy = IH * K.y;
+	const float2 Dxx = -Ht * (K.x * K.x * InvK);
+	const float2 Dyy = -Ht * (K.y * K.y * InvK);
+	const float2 Dxy = -Ht * (K.x * K.y * InvK);
+	SpectrumOut[uint3(Id.xy, Cascade * 2 + 0)] = float4(Dx + MulI(Dy), Ht + MulI(Dxy));
+	SpectrumOut[uint3(Id.xy, Cascade * 2 + 1)] = float4(Dzx + MulI(Dzy), Dxx + MulI(Dyy));
+} 
+
+RWTexture2DArray<float4> Spectrum;
+uint Vertical;
+groupshared float4 Line[FFT_SIZE];
+
+[numthreads(FFT_SIZE / 2, 1, 1)]
+void FFTCS(uint3 GroupId : SV_GroupID, uint3 ThreadId : SV_GroupThreadID)
+{
+	const uint T = ThreadId.x;
+	const uint LineIndex = GroupId.x;
+	const uint Slice = GroupId.y;
+	
+	[unroll]
+	for (uint E = 0; E < 2; E++)
+	{
+		const uint I = T + E * (FFT_SIZE / 2);
+		const uint3 Coord = Vertical != 0 ? uint3(LineIndex, I, Slice) : uint3(I, LineIndex, Slice);
+		Line[reversebits(I) >> (32 - LOG2_FFT_SIZE)] = Spectrum[Coord];
+	}
+	GroupMemoryBarrierWithGroupSync();
+	[unroll]
+	for (uint Half = 1; Half < FFT_SIZE; Half <<= 1)
+	{
+		const uint Pos = T & (Half - 1);
+		const uint A = ((T - Pos) << 1) + Pos;
+		const uint B = A + Half;
+		float S, C;
+		sincos(TWO_PI * float(Pos) / float(2 * Half), S, C);
+		const float2 W = float2(C, S);
+		const float4 U = Line[A];
+		const float4 V = Line[B];
+		const float4 VW = float4(ComplexMul(V.xy, W), ComplexMul(V.zw, W));
+		Line[A] = U + VW;
+		Line[B] = U - VW;
+		GroupMemoryBarrierWithGroupSync();
+	}
+	[unroll]
+	for (uint E2 = 0; E2 < 2; E2++)
+	{
+		const uint I = T + E2 * (FFT_SIZE / 2);
+		const uint3 Coord = Vertical != 0 ? uint3(LineIndex, I, Slice) : uint3(I, LineIndex, Slice);
+		Spectrum[Coord] = Line[I];
+	}
+}
+
+Texture2DArray<float4> SpectrumIn;
+uint CascadeIndex;
+float Lambda;
+RWTexture2D<float4> DisplacementOut;
+RWTexture2D<float4> DerivativesOut;
+
+[numthreads(8, 8, 1)]
+void AssembleCS(uint3 Id : SV_DispatchThreadID)
+{
+	const float4 A = SpectrumIn[uint3(Id.xy, CascadeIndex * 2 + 0)];
+	const float4 B = SpectrumIn[uint3(Id.xy, CascadeIndex * 2 + 1)];
+	const float Jxx = 1.0 + Lambda * B.z;
+	const float Jyy = 1.0 + Lambda * B.w;
+	const float Jxy = Lambda * A.w;
+	const float Jacobian = Jxx * Jyy - Jxy * Jxy;
+	DisplacementOut[Id.xy] = float4(Lambda * A.x, Lambda * A.y, A.z, Jacobian);
+	DerivativesOut[Id.xy] = float4(B.x, B.y, Lambda * B.z, Lambda * B.w);
+}
+
