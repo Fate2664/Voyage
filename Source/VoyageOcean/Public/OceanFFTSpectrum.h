@@ -27,6 +27,8 @@ struct VOYAGEOCEAN_API FOceanFFTData
 	double SignificantHeight = 0.0;
 	double ExpectedSignificantHeight = 0.0;
 	double BuildMs = 0.0;
+	TArray<FOceanGerstnerWave> PhysicsWaves;	//Largest waves
+	double PhysicsEnergy = 0.0;
 };
 
 class VOYAGEOCEAN_API FOceanFFTSpectrum

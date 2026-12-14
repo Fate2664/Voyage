@@ -50,11 +50,17 @@ struct VOYAGEOCEAN_API FOceanFFTSettings
 	//Horizontal Displacement
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "0", ClampMax = "4"))
 	float Choppiness = 1.5f;
+	//Multiplies wave height without changing wavelength. 1 = realistic
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "0", ClampMax = "6"))
+	float AmplitudeScale = 1.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "0.05", ClampMax = "1"))
 	float FoldLimit = 0.3f;
 	//Option to rescale each cascade so the waves match the wind speed
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT")
 	bool bMatchSpectrumEnergy = true;
+	//How many of the large waves the buoyancy uses. More = closer to the visible surface
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "16", ClampMax = "1024"))
+	int32 PhysicsWaveCount = 256;
 };
 
 //A point on the ocean surface. Used for buoyancy calculations.
@@ -83,4 +89,7 @@ struct VOYAGEOCEAN_API FOceanGerstnerWave
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Wave, meta = (Units = "Degrees"))
 	float PhaseDegrees = 0.f;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Wave, meta = (ClampMin = "0"))
+	float AngularFrequency = 0.f;
 };

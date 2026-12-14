@@ -69,7 +69,9 @@ void UOceanStateSubsystem::RebuildWaves()
 {
 	const UOceanSettings* Settings = GetDefault<UOceanSettings>();
 	SpectrumInfo = FWaveSpectrumInfo();
+	FFTData.Reset();
 	TArray<FOceanGerstnerWave> Source;
+	double MaxSteepness = Settings->MaxSteepnessSum;
 	if (Settings->bUseTestWaves)
 	{
 		Source = Settings->TestWaves.Num() > 0 ? Settings->TestWaves : FGerstnerWaveSet::MakeTestWaves();
@@ -77,11 +79,21 @@ void UOceanStateSubsystem::RebuildWaves()
 	else
 	{
 		Source = FWaveSpectrum(SeaState, Settings->Spectrum).GenerateWaves(Seed, &SpectrumInfo);
+		if (Settings->bUseFFT)
+		{
+			FFTData = MakeShared<FOceanFFTData>(FOceanFFTSpectrum::Build(SeaState, Settings->Spectrum, Settings->FFT, Seed));
+			FOceanFFTSpectrum::LogSummary(*FFTData, SpectrumInfo.SignificantHeight);
+			UploadFTTSpectrum();
+			if (FFTData->PhysicsWaves.Num() > 0)
+			{
+				Source = FFTData->PhysicsWaves;
+				MaxSteepness = TNumericLimits<double>::Max();
+			}
+		}
 	}
 	if (Source.Num() > 0)
 	{
-		GerstnerWaves = MakeShared<FGerstnerWaveSet>(Source, SeaLevel, Settings->HeightQueryIterations,
-		                                             Settings->MaxSteepnessSum);
+		GerstnerWaves = MakeShared<FGerstnerWaveSet>(Source, SeaLevel, Settings->HeightQueryIterations, MaxSteepness);
 	}
 	else
 	{
@@ -97,14 +109,6 @@ void UOceanStateSubsystem::RebuildWaves()
 	       GerstnerWaves ? GerstnerWaves->Num() : 0,
 	       GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
 	       SpectrumInfo.SignificantHeight / 100.0, SpectrumInfo.PeakPeriod, SpectrumInfo.PeakWavelength / 100.0);
-	FFTData.Reset();
-	if (Settings->bUseFFT && !Settings->bUseTestWaves)
-	{
-		FFTData = MakeShared<
-			FOceanFFTData>(FOceanFFTSpectrum::Build(SeaState, Settings->Spectrum, Settings->FFT, Seed));
-		FOceanFFTSpectrum::LogSummary(*FFTData, SpectrumInfo.SignificantHeight);
-		UploadFTTSpectrum();
-	}
 	UploadWaveTexture();
 }
 

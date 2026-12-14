@@ -3,6 +3,7 @@
 #include "GenerateMips.h"
 #include "GlobalShader.h"
 #include "RenderGraphUtils.h"
+#include "ShaderCompilerCore.h"
 #include "ShaderParameterStruct.h"
 
 
@@ -43,6 +44,13 @@ public:
 	{
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters,
+										 FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
+	}
+
 };
 
 IMPLEMENT_GLOBAL_SHADER(FOceanFFTCS, "/VoyageOcean/Private/OceanFFT.usf", "FFTCS", SF_Compute);

@@ -1,6 +1,7 @@
 ﻿#include "OceanActor.h"
 
 #include "OceanDebug.h"
+#include "OceanFFTSpectrum.h"
 #include "OceanStateSubsystem.h"
 #include "ProceduralMeshComponent.h"
 #include "VoyageOcean.h"
@@ -10,6 +11,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
+#include "Engine/TextureRenderTarget2D.h"
 #if WITH_EDITOR
 #include "LevelEditorViewport.h"
 #endif
@@ -21,6 +23,9 @@ namespace
 	const FName WindParam(TEXT("OceanWind"));
 	const FName TimeParam(TEXT("OceanTime"));
 	const FName PeakParam(TEXT("OceanPeak"));
+	const FName FFTSizesParam(TEXT("OceanFFTSizes"));
+	const FName FFTDispParams[] = {TEXT("OceanDisp0"), TEXT("OceanDisp1"), TEXT("OceanDisp2")};
+	const FName FFTDerivParams[] = {TEXT("OceanDeriv0"), TEXT("OceanDeriv1"), TEXT("OceanDeriv2")};
 }
 
 
@@ -62,13 +67,23 @@ void AOceanActor::UpdateFollow()
 		{
 			const FOceanSeaState& Sea = Ocean->GetSeaState();
 			const double Rad = FMath::DegreesToRadians(double(Sea.WindDirection));
+			const FOceanFFTData* FFTInfo = Ocean->GetFFTData();
+			const double Hs = FFTInfo ? FFTInfo->SignificantHeight : Ocean->GetSpectrumInfo().SignificantHeight;
 			MID->SetVectorParameterValue(WindParam, FLinearColor(float(FMath::Cos(Rad)), float(FMath::Sin(Rad)),
-			                                                     Sea.WindSpeed,
-			                                                     float(Ocean->GetSpectrumInfo().SignificantHeight)));
+			                                                     Sea.WindSpeed, float(Hs)));
+
 			MID->SetScalarParameterValue(TimeParam, float(Ocean->GetOceanTime()));
 			const FWaveSpectrumInfo& Info = Ocean->GetSpectrumInfo();
-			const double PeakSpeed = Info.PeakPeriod > 0.0 ? (Info.PeakWavelength / 100.0) / Info.PeakPeriod : 8.0; // m/s
+			const double PeakSpeed = Info.PeakPeriod > 0.0 ? (Info.PeakWavelength / 100.0) / Info.PeakPeriod : 8.0;
+			// m/s
 			MID->SetVectorParameterValue(PeakParam, FLinearColor(float(PeakSpeed), float(Info.PeakPeriod), 0.f, 0.f));
+			FLinearColor TileSizes(0.f, 0.f, 0.f, 0.f);
+			if (const FOceanFFTData* FFT = Ocean->GetFFTData())
+			{
+				TileSizes = FLinearColor(float(FFT->Cascades[0].TileSize), float(FFT->Cascades[1].TileSize),
+				                         float(FFT->Cascades[2].TileSize), 0.f);
+			}
+			MID->SetVectorParameterValue(FFTSizesParam, TileSizes);
 		}
 	}
 }
@@ -125,6 +140,17 @@ void AOceanActor::EnsureSetup()
 		if (Ocean && Ocean->GetWaveTexture())
 		{
 			MID->SetTextureParameterValue(UOceanStateSubsystem::GetWaveTextureParameterName(), Ocean->GetWaveTexture());
+			for (int32 C = 0; C < FOceanFFTData::NumCascades; C++)
+			{
+				if (UTextureRenderTarget2D* Disp = Ocean->GetFFTDisplacement(C))
+				{
+					MID->SetTextureParameterValue(FFTDispParams[C], Disp);
+				}
+				if (UTextureRenderTarget2D* Deriv = Ocean->GetFFTDerivatives(C))
+				{
+					MID->SetTextureParameterValue(FFTDerivParams[C], Deriv);
+				}
+			}
 			bTextureBound = true;
 		}
 	}

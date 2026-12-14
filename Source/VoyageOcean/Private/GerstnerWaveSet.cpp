@@ -1,4 +1,5 @@
 ﻿#include "GerstnerWaveSet.h"
+#include "Async/ParallelFor.h"
 #include "VoyageOcean.h"
 
 namespace
@@ -23,9 +24,9 @@ FGerstnerWaveSet::FGerstnerWaveSet(TConstArrayView<FOceanGerstnerWave> InWaves, 
 		FWaveRuntime R;
 		R.Dir = FVector2D(FMath::Cos(DirRad), FMath::Sin(DirRad));
 		R.K = UE_DOUBLE_TWO_PI / Wave.WaveLength;
-		R.Omega = FMath::Sqrt(GravityCm * R.K);
+		R.Omega = Wave.AngularFrequency > 0.f ? double(Wave.AngularFrequency) : FMath::Sqrt(GravityCm * R.K);
 		R.Amplitude = Wave.Amplitude;
-		R.QA = FMath::Clamp(static_cast<double>(Wave.Steepness), 0.0, 1.0) * Wave.Amplitude;
+		R.QA = FMath::Clamp(static_cast<double>(Wave.Steepness), 0.0, 4.0) * Wave.Amplitude;
 		R.Phase = FMath::DegreesToRadians(static_cast<double>(Wave.PhaseDegrees));
 
 		if (R.K * R.Amplitude > MaxPhysicalKA)
@@ -75,63 +76,82 @@ TArray<FOceanGerstnerWave> FGerstnerWaveSet::MakeTestWaves()
 	
 }
 
+FGerstnerWaveSet::FPhaseArray FGerstnerWaveSet::GetPhases(double Time) const
+{
+	FPhaseArray Phases;
+	Phases.Reserve(Waves.Num());
+	for (const FWaveRuntime& Wave : Waves)
+	{
+		Phases.Add(Wave.Phase - FMath::Fmod(Wave.Omega * Time, UE_DOUBLE_TWO_PI));
+	}
+	return Phases;
+}
+
 FVector FGerstnerWaveSet::GetDisplacement(const FVector2D& RestXY, double Time) const
 {
 	FVector D;
-	Evaluate(RestXY, Time, D, nullptr);
+	Evaluate(RestXY, GetPhases(Time), D, nullptr);
 	return D;
 }
 
 double FGerstnerWaveSet::GetHeight(const FVector2D& WorldXY, double Time) const
 {
+	const FPhaseArray Phases = GetPhases(Time);
 	FVector D;
-	Evaluate(FindRestPosition(WorldXY, Time), Time, D, nullptr);
+	Evaluate(FindRestPosition(WorldXY, Phases), Phases, D, nullptr);
 	return SeaLevel + D.Z;
 }
 
 FVector FGerstnerWaveSet::GetNormal(const FVector2D& WorldXY, double Time) const
 {
-	FVector D, N;
-	Evaluate(FindRestPosition(WorldXY, Time), Time, D, &N);
-	return N;
+	const FPhaseArray Phases = GetPhases(Time);
+	FVector D, Normal;
+	Evaluate(FindRestPosition(WorldXY, Phases), Phases, D, &Normal);
+	return Normal;
 }
 
 void FGerstnerWaveSet::SampleSurface(TConstArrayView<FVector2D> WorldXY, double Time,
 	TArrayView<FOceanSurfaceSample> OutSamples) const
 {
 	check(WorldXY.Num() == OutSamples.Num());
-	for (int32 i = 0; i < WorldXY.Num(); ++i)
+	const FPhaseArray Phases = GetPhases(Time);
+	ParallelFor(WorldXY.Num(), [&](int32 i)
 	{
-		FVector D, N;
-		Evaluate(FindRestPosition(WorldXY[i], Time), Time, D, &N);
+		FVector D, Normal;
+		Evaluate(FindRestPosition(WorldXY[i], Phases), Phases, D, &Normal);
 		OutSamples[i].Height = SeaLevel + D.Z;
-		OutSamples[i].Normal = N;
-	}
+		OutSamples[i].Normal = Normal;
+	});
 }
 
 FVector2D FGerstnerWaveSet::FindRestPosition(const FVector2D& WorldXY, double Time) const
+{
+	return FindRestPosition(WorldXY, GetPhases(Time));
+}
+
+FVector2D FGerstnerWaveSet::FindRestPosition(const FVector2D& WorldXY, const FPhaseArray& Phases) const
 {
 	FVector2D Rest = WorldXY;
 	for (int32 i = 0; i < HeightIterations; ++i)
 	{
 		FVector D;
-		Evaluate(Rest, Time, D, nullptr);
+		Evaluate(Rest, Phases, D, nullptr);
 		Rest = WorldXY - FVector2D(D.X, D.Y);
 	}
 	return Rest;
 }
 
-void FGerstnerWaveSet::Evaluate(const FVector2D& RestXY, double Time, FVector& OutDisplacement,
+void FGerstnerWaveSet::Evaluate(const FVector2D& RestXY, const FPhaseArray& Phases, FVector& OutDisplacement,
                                 FVector* OutNormal) const
 {
 	OutDisplacement = FVector::ZeroVector;
 	
 	FVector dPdx(1.0, 0.0, 0.0);
 	FVector dPdy(0.0, 1.0, 0.0);
-	for (const FWaveRuntime& W: Waves)
+	for (int32 i = 0; i < Waves.Num(); ++i)
 	{
-		const double TimeTerm = FMath::Fmod(W.Omega * Time, UE_DOUBLE_TWO_PI);
-		const double Theta = W.K * FVector2D::DotProduct(W.Dir, RestXY) - TimeTerm + W.Phase;
+		const FWaveRuntime& W = Waves[i];
+		const double Theta = W.K * FVector2D::DotProduct(W.Dir, RestXY) + Phases[i];
 		const double S = FMath::Sin(Theta);
 		const double C = FMath::Cos(Theta);
 		
@@ -160,10 +180,6 @@ int32 FGerstnerWaveSet::WriteGPUTexels(double Time, TArrayView<FLinearColor> Row
 {
 	check(Row0.Num() == Row1.Num());
 	const int32 Count = FMath::Min(Waves.Num(), Row0.Num());
-	if (Waves.Num() > Row0.Num())
-	{
-		UE_LOG(LogOcean, Warning, TEXT("%d Gerstner waves but GPU supports %d; extra waves not rendered"), Waves.Num(), Row0.Num());
-	}
 	for (int32 i = 0; i < Row0.Num(); ++i)
 	{
 		if (i >= Count)

@@ -32,6 +32,61 @@ namespace
 		return FMath::Exp(std::lgamma(S + 1.0) - std::lgamma(S + 0.5)) / (2.0 * FMath::Sqrt(UE_DOUBLE_PI));
 	}
 
+	struct FPhysicsMode
+	{
+		float Amplitude;
+		int32 Cascade;
+		int32 Texel;
+	};
+
+	void ExtractPhysicsWaves(FOceanFFTData& Data, int32 WaveCount)
+	{
+		constexpr int32 GridSize = FOceanFFTData::Size;
+		constexpr int32 TexelCount = FOceanFFTData::TexelsPerCascade;
+		TArray<FPhysicsMode> Modes;
+		double TotalEnergy = 0.0;
+		for (int32 C = 0; C < FOceanFFTData::NumCascades; C++)
+		{
+			for (int32 Texel = 0; Texel < TexelCount; Texel++)
+			{
+				const FVector4f& H = Data.H0[C * TexelCount + Texel];
+				const double A = 2.0 * FMath::Sqrt(double(H.X) * H.X + double(H.Y) * H.Y);
+				if (A > 0.0)
+				{
+					Modes.Add({float(A), C, Texel});
+					TotalEnergy += 0.5 * A * A;
+				}
+			}
+		}
+		Modes.Sort([](const FPhysicsMode& L, const FPhysicsMode& R)
+		{
+			if (L.Amplitude != R.Amplitude) { return L.Amplitude > R.Amplitude; }
+			if (L.Cascade != R.Cascade) { return L.Cascade < R.Cascade; }
+			return L.Texel < R.Texel;
+		});
+		const int32 Count = FMath::Clamp(WaveCount, 0, Modes.Num());
+		Data.PhysicsWaves.Reset(Count);
+		double KeptEnergy = 0.0;
+		for (int32 i = 0; i < Count; i++)
+		{
+			const FPhysicsMode& Mode = Modes[i];
+			const FOceanFFTCascade& Cascade = Data.Cascades[Mode.Cascade];
+			const int32 Flat = Mode.Cascade * TexelCount + Mode.Texel;
+			const FVector4f& H = Data.H0[Flat];
+			const FVector2D K = FVector2D(SignedIndex(Mode.Texel % GridSize), SignedIndex(Mode.Texel / GridSize)) * (
+				UE_DOUBLE_TWO_PI / Cascade.TileSize);
+			FOceanGerstnerWave Wave;
+			Wave.WaveLength = float(UE_DOUBLE_TWO_PI / K.Size());
+			Wave.Amplitude = Mode.Amplitude;
+			Wave.DirectionDegrees = float(FMath::RadiansToDegrees(FMath::Atan2(K.Y, K.X)));
+			Wave.Steepness = Cascade.Choppiness;
+			Wave.PhaseDegrees = float(FMath::RadiansToDegrees(FMath::Atan2(double(H.Y), double(H.X)) + UE_DOUBLE_HALF_PI));
+			Wave.AngularFrequency = Data.Omega[Flat];
+			Data.PhysicsWaves.Add(Wave);
+			KeptEnergy += 0.5 * double(Mode.Amplitude) * Mode.Amplitude;
+		}
+		Data.PhysicsEnergy = TotalEnergy > 0.0 ? KeptEnergy / TotalEnergy : 0.0;
+	}
 }
 
 FOceanFFTData FOceanFFTSpectrum::Build(const FOceanSeaState& SeaState, const FOceanSpectrumSettings& SpectrumSettings,
@@ -87,7 +142,8 @@ FOceanFFTData FOceanFFTSpectrum::Build(const FOceanSeaState& SeaState, const FOc
 				const double Theta = FMath::UnwindRadians(FMath::Atan2(K.Y, K.X) - WindRad);
 				const double S = Spectrum.SpreadingExponent(W);
 				const double Spread = SpreadingNorm(S) * FMath::Pow(FMath::Cos(0.5 * Theta), 2.0 * S);
-				const double Variance = Spectrum.Evaluate(W) * DOmegaDK / KLen * Spread * DK * DK;
+				const double Variance = FMath::Square(double(FFTSettings.AmplitudeScale)) * Spectrum.Evaluate(W) *
+					DOmegaDK / KLen * Spread * DK * DK;
 				if (Variance <= 0.0)
 				{
 					continue;
@@ -133,6 +189,7 @@ FOceanFFTData FOceanFFTSpectrum::Build(const FOceanSeaState& SeaState, const FOc
 	}
 	Data.SignificantHeight = 4.0 * FMath::Sqrt(TotalM0) * 100.0;
 	Data.ExpectedSignificantHeight = 4.0 * FMath::Sqrt(TotalExpectedM0) * 100.0;
+	ExtractPhysicsWaves(Data, FFTSettings.PhysicsWaveCount);
 	Data.BuildMs = (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
 	return Data;
 }
@@ -147,17 +204,25 @@ void FOceanFFTSpectrum::LogSummary(const FOceanFFTData& Data, double GerstnerSig
 	const double Diff = GerstnerSignificantHeight > 0.0
 		                    ? 100.0 * (Data.SignificantHeight / GerstnerSignificantHeight - 1.0)
 		                    : 0.0;
-	UE_LOG(LogOcean, Log, TEXT("Ocean FFT: Hs=%.2fm (spectrum %.2fm, Gerstner %.2fm, %+.1f%%)  fold index %.2f  build %.1fms"),
-		   Data.SignificantHeight / 100.0, Data.ExpectedSignificantHeight / 100.0, GerstnerSignificantHeight / 100.0,
-		   Diff, FMath::Sqrt(Fold2), Data.BuildMs);
+	UE_LOG(LogOcean, Log,
+	       TEXT("Ocean FFT: Hs=%.2fm (spectrum %.2fm, Gerstner %.2fm, %+.1f%%)  fold index %.2f  build %.1fms"),
+	       Data.SignificantHeight / 100.0, Data.ExpectedSignificantHeight / 100.0, GerstnerSignificantHeight / 100.0,
+	       Diff, FMath::Sqrt(Fold2), Data.BuildMs);
 	for (int32 C = 0; C < FOceanFFTData::NumCascades; C++)
 	{
 		const FOceanFFTCascade& Info = Data.Cascades[C];
 		const double Longest = Info.KMin > 0.0 ? UE_DOUBLE_TWO_PI / Info.KMin : Info.TileSize / 100.0;
 		UE_LOG(LogOcean, Log,
-			   TEXT("  cascade %d: tile %.0fm  waves %.1f-%.2fm  modes %d  Hs %.2fm  RMS slope %.3f  choppiness %.2f%s"),
-			   C, Info.TileSize / 100.0, Longest, UE_DOUBLE_TWO_PI / Info.KMax, Info.ActiveModes,
-			   Info.SignificantHeight / 100.0, Info.RMSSlope, Info.Choppiness,
-			   Info.bFoldLimit ? TEXT(" (capped by FoldLimit)") : TEXT(""));
+		       TEXT("  cascade %d: tile %.0fm  waves %.1f-%.2fm  modes %d  Hs %.2fm  RMS slope %.3f  choppiness %.2f%s"
+		       ),
+		       C, Info.TileSize / 100.0, Longest, UE_DOUBLE_TWO_PI / Info.KMax, Info.ActiveModes,
+		       Info.SignificantHeight / 100.0, Info.RMSSlope, Info.Choppiness,
+		       Info.bFoldLimit ? TEXT(" (capped by FoldLimit)") : TEXT(""));
+	}
+	if (Data.PhysicsWaves.Num() > 0)
+	{
+		UE_LOG(LogOcean, Log, TEXT("  physics: %d waves carry %.1f%% of the wave energy  amplitude %.2f-%.2fm"),
+			   Data.PhysicsWaves.Num(), Data.PhysicsEnergy * 100.0,
+			   Data.PhysicsWaves[0].Amplitude / 100.0, Data.PhysicsWaves.Last().Amplitude / 100.0);
 	}
 }

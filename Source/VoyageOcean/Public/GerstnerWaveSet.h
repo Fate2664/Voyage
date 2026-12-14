@@ -37,8 +37,10 @@ private:
 		double QA;			//horizontal amplitude = Q * A
 		double Phase;
 	};
-	
-	void Evaluate(const FVector2D& RestXY, double Time, FVector& OutDisplacement, FVector* OutNormal) const;
+	using FPhaseArray = TArray<double, TInlineAllocator<256>>;
+	FPhaseArray GetPhases(double Time) const;
+	FVector2D FindRestPosition(const FVector2D& WorldXY, const FPhaseArray& Phases) const;
+	void Evaluate(const FVector2D& RestXY, const FPhaseArray& Phases, FVector& OutDisplacement, FVector* OutNormal) const;
 	TArray<FWaveRuntime> Waves;
 	double SeaLevel;
 	int32 HeightIterations = 4;
