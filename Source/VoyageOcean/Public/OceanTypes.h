@@ -61,6 +61,13 @@ struct VOYAGEOCEAN_API FOceanFFTSettings
 	//How many of the large waves the buoyancy uses. More = closer to the visible surface
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "16", ClampMax = "1024"))
 	int32 PhysicsWaveCount = 256;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT|Foam", meta = (ClampMin = "0", ClampMax = "1"))
+	float FoamThreshold = 0.5f;
+	//How quickly new foam reaches full strength past the threshold
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT|Foam", meta = (ClampMin = "0.1", ClampMax = "20"))
+	float FoamGain = 4.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT|Foam", meta = (ClampMin = "0.1", ClampMax = "30", Units = "Seconds"))
+	float FoamLifetime = 4.f;
 };
 
 //A point on the ocean surface. Used for buoyancy calculations.

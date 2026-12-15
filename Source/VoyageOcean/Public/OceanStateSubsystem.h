@@ -77,6 +77,7 @@ private:
 	TArray<FLinearColor> GPUTexels;
 	int32 GPUWaveCount = 0;
 	double OceanTime = 0.0;
+	double LastFFTTime = 0.0;
 	int32 Seed = 0;
 	double SeaLevel = 0.0;
 	UPROPERTY()

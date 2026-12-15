@@ -26,6 +26,7 @@ namespace
 	const FName FFTSizesParam(TEXT("OceanFFTSizes"));
 	const FName FFTDispParams[] = {TEXT("OceanDisp0"), TEXT("OceanDisp1"), TEXT("OceanDisp2")};
 	const FName FFTDerivParams[] = {TEXT("OceanDeriv0"), TEXT("OceanDeriv1"), TEXT("OceanDeriv2")};
+	const FName FFTSlopesParam(TEXT("OceanFFTSlopes"));
 }
 
 
@@ -78,12 +79,15 @@ void AOceanActor::UpdateFollow()
 			// m/s
 			MID->SetVectorParameterValue(PeakParam, FLinearColor(float(PeakSpeed), float(Info.PeakPeriod), 0.f, 0.f));
 			FLinearColor TileSizes(0.f, 0.f, 0.f, 0.f);
+			FLinearColor Slopes(0.f, 0.f, 0.f, 0.f);
 			if (const FOceanFFTData* FFT = Ocean->GetFFTData())
 			{
 				TileSizes = FLinearColor(float(FFT->Cascades[0].TileSize), float(FFT->Cascades[1].TileSize),
 				                         float(FFT->Cascades[2].TileSize), 0.f);
+				Slopes = FLinearColor(float(FFT->Cascades[0].RMSSlope), float(FFT->Cascades[1].RMSSlope), float(FFT->Cascades[2].RMSSlope), 0.f);
 			}
 			MID->SetVectorParameterValue(FFTSizesParam, TileSizes);
+			MID->SetVectorParameterValue(FFTSlopesParam, Slopes);
 		}
 	}
 }

@@ -81,7 +81,8 @@ void UOceanStateSubsystem::RebuildWaves()
 		Source = FWaveSpectrum(SeaState, Settings->Spectrum).GenerateWaves(Seed, &SpectrumInfo);
 		if (Settings->bUseFFT)
 		{
-			FFTData = MakeShared<FOceanFFTData>(FOceanFFTSpectrum::Build(SeaState, Settings->Spectrum, Settings->FFT, Seed));
+			FFTData = MakeShared<FOceanFFTData>(
+				FOceanFFTSpectrum::Build(SeaState, Settings->Spectrum, Settings->FFT, Seed));
 			FOceanFFTSpectrum::LogSummary(*FFTData, SpectrumInfo.SignificantHeight);
 			UploadFTTSpectrum();
 			if (FFTData->PhysicsWaves.Num() > 0)
@@ -112,9 +113,9 @@ void UOceanStateSubsystem::RebuildWaves()
 	UploadWaveTexture();
 }
 
-#pragma region FFT Test
+#pragma region FFT
 
-namespace 
+namespace
 {
 	UTextureRenderTarget2D* MakeFFTTarget(UObject* Outer, const FString& Name, ETextureRenderTargetFormat Format)
 	{
@@ -165,12 +166,13 @@ void UOceanStateSubsystem::UploadFTTSpectrum()
 	{
 		return;
 	}
-	ENQUEUE_RENDER_COMMAND(OceanFFTUpload)([Renderer = FFTRenderer, Data = FFTData](FRHICommandListImmediate& RHICmdList)
-	{
-		FRDGBuilder GraphBulder(RHICmdList, RDG_EVENT_NAME("OceanFFTUpload"));
-		Renderer->SetSpectrum(GraphBulder, Data->H0, Data->Omega);
-		GraphBulder.Execute();
-	});
+	ENQUEUE_RENDER_COMMAND(OceanFFTUpload)(
+		[Renderer = FFTRenderer, Data = FFTData](FRHICommandListImmediate& RHICmdList)
+		{
+			FRDGBuilder GraphBulder(RHICmdList, RDG_EVENT_NAME("OceanFFTUpload"));
+			Renderer->SetSpectrum(GraphBulder, Data->H0, Data->Omega);
+			GraphBulder.Execute();
+		});
 }
 
 void UOceanStateSubsystem::DispatchFFT()
@@ -179,9 +181,14 @@ void UOceanStateSubsystem::DispatchFFT()
 	{
 		return;
 	}
-	
+
 	FOceanFFTFrame Frame;
 	Frame.Time = float(FMath::Fmod(OceanTime, FOceanFFTData::LoopPeriod));
+	const double FoamDt = FMath::Clamp(OceanTime - LastFFTTime, 0.0, 0.25);
+	LastFFTTime = OceanTime;
+	const FOceanFFTSettings& FFTSettings = GetDefault<UOceanSettings>()->FFT;
+	Frame.FoamParams = FVector4f(FFTSettings.FoamThreshold, FFTSettings.FoamGain,
+	                             float(FMath::Exp(-FoamDt / FMath::Max(double(FFTSettings.FoamLifetime), 0.01))), 0.f);
 	TArray<FTextureRenderTargetResource*, TInlineAllocator<6>> Resources;
 	for (int32 C = 0; C < FOceanFFTRenderer::NumCascades; C++)
 	{
@@ -212,7 +219,8 @@ void UOceanStateSubsystem::DispatchFFT()
 		FRDGTextureRef Textures[6];
 		for (int32 i = 0; i < 6; i++)
 		{
-			Textures[i] = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(RHITextures[i], TEXT("OceanFFT.Target")));
+			Textures[i] = GraphBuilder.RegisterExternalTexture(
+				CreateRenderTarget(RHITextures[i], TEXT("OceanFFT.Target")));
 		}
 		Renderer->AddPasses(GraphBuilder, Frame, MakeArrayView(Textures, 3), MakeArrayView(Textures + 3, 3));
 		GraphBuilder.Execute();

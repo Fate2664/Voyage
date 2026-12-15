@@ -87,6 +87,8 @@ uint CascadeIndex;
 float Lambda;
 RWTexture2D<float4> DisplacementOut;
 RWTexture2D<float4> DerivativesOut;
+float4 FoamParams;
+RWTexture2DArray<float> FoamState;
 
 [numthreads(8, 8, 1)]
 void AssembleCS(uint3 Id : SV_DispatchThreadID)
@@ -97,7 +99,11 @@ void AssembleCS(uint3 Id : SV_DispatchThreadID)
 	const float Jyy = 1.0 + Lambda * B.w;
 	const float Jxy = Lambda * A.w;
 	const float Jacobian = Jxx * Jyy - Jxy * Jxy;
-	DisplacementOut[Id.xy] = float4(Lambda * A.x, Lambda * A.y, A.z, Jacobian);
+	const uint3 FoamCoord = uint3(Id.xy, CascadeIndex);
+	const float Inject = saturate((FoamParams.x - Jacobian) * FoamParams.y);
+	const float Foam = max(FoamState[FoamCoord] * FoamParams.z, Inject);
+	FoamState[FoamCoord] = Foam;
+	DisplacementOut[Id.xy] = float4(Lambda * A.x, Lambda * A.y, A.z, Foam);
 	DerivativesOut[Id.xy] = float4(B.x, B.y, Lambda * B.z, Lambda * B.w);
 }
 

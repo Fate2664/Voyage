@@ -44,13 +44,13 @@ public:
 	{
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
+
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters,
-										 FShaderCompilerEnvironment& OutEnvironment)
+	                                         FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 	}
-
 };
 
 IMPLEMENT_GLOBAL_SHADER(FOceanFFTCS, "/VoyageOcean/Private/OceanFFT.usf", "FFTCS", SF_Compute);
@@ -64,8 +64,10 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<float4>, SpectrumIn)
 		SHADER_PARAMETER(uint32, CascadeIndex)
 		SHADER_PARAMETER(float, Lambda)
+		SHADER_PARAMETER(FVector4f, FoamParams)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, DisplacementOut)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, DerivativesOut)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, FoamState)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -97,7 +99,7 @@ void FOceanFFTRenderer::SetSpectrum(FRDGBuilder& GraphBuilder, TConstArrayView<F
 
 void FOceanFFTRenderer::AddPasses(FRDGBuilder& GraphBuilder, const FOceanFFTFrame& Frame,
                                   TConstArrayView<FRDGTextureRef> Displacement,
-                                  TConstArrayView<FRDGTextureRef> Derivatives) const
+                                  TConstArrayView<FRDGTextureRef> Derivatives)
 {
 	check(Displacement.Num() == NumCascades && Derivatives.Num() == NumCascades);
 	if (!HasSpectrum())
@@ -111,6 +113,20 @@ void FOceanFFTRenderer::AddPasses(FRDGBuilder& GraphBuilder, const FOceanFFTFram
 		                                                           Extent, PF_A32B32G32R32F, FClearValueBinding::None,
 		                                                           TexCreate_ShaderResource | TexCreate_UAV,
 		                                                           NumCascades * 2), TEXT("OceanFFT.Spectrum"));
+	FRDGTextureRef Foam;
+	if (FoamState.IsValid())
+	{
+		Foam = GraphBuilder.RegisterExternalTexture(FoamState);
+	}
+	else
+	{
+		Foam = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2DArray(Extent, PF_R32_FLOAT, FClearValueBinding::Black,
+			                               TexCreate_ShaderResource | TexCreate_UAV, NumCascades),
+			TEXT("OceanFFT.Foam"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Foam), 0.f);
+		FoamState = GraphBuilder.ConvertToExternalTexture(Foam);
+	}
 	{
 		TShaderMapRef<FOceanTimeSpectrumCS> Shader(ShaderMap);
 		FOceanTimeSpectrumCS::FParameters* P = GraphBuilder.AllocParameters<FOceanTimeSpectrumCS::FParameters>();
@@ -149,6 +165,8 @@ void FOceanFFTRenderer::AddPasses(FRDGBuilder& GraphBuilder, const FOceanFFTFram
 			P->Lambda = Frame.Choppiness[C];
 			P->DisplacementOut = GraphBuilder.CreateUAV(Displacement[C]);
 			P->DerivativesOut = GraphBuilder.CreateUAV(Derivatives[C]);
+			P->FoamParams = Frame.FoamParams;
+			P->FoamState = GraphBuilder.CreateUAV(Foam);
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("Assemble %d", C), Shader, P,
 			                             FComputeShaderUtils::GetGroupCount(Extent, 8));
 			FGenerateMips::Execute(GraphBuilder, GMaxRHIFeatureLevel, Displacement[C], MipParams);
