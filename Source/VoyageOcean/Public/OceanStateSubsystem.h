@@ -2,6 +2,7 @@
 #include "OceanTypes.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "WaveSpectrum.h"
+#include "OceanCrestShape.h"
 #include "OceanStateSubsystem.generated.h"
 
 class IOceanWaveQuery;
@@ -26,6 +27,7 @@ public:
 	virtual bool IsTickableInEditor() const override { return true; }
 	
 	const IOceanWaveQuery& GetWaveQuery() const { return *ActiveQuery; }
+	const FOceanCrestShape GetCrestShape() const { return CrestShape; }
 	void SetWaveQuery(TSharedPtr<IOceanWaveQuery> NewQuery);
 	void RefreshFromSettings();
 	static FName GetWaveTextureParameterName();
@@ -82,6 +84,7 @@ private:
 	double SeaLevel = 0.0;
 	UPROPERTY()
 	FOceanSeaState SeaState;
+	FOceanCrestShape CrestShape;
 	TSharedPtr<IOceanWaveQuery> FlatQuery;
 	TSharedPtr<IOceanWaveQuery> ActiveQuery;
 };

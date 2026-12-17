@@ -27,6 +27,7 @@ namespace
 	const FName FFTDispParams[] = {TEXT("OceanDisp0"), TEXT("OceanDisp1"), TEXT("OceanDisp2")};
 	const FName FFTDerivParams[] = {TEXT("OceanDeriv0"), TEXT("OceanDeriv1"), TEXT("OceanDeriv2")};
 	const FName FFTSlopesParam(TEXT("OceanFFTSlopes"));
+	const FName FFTShapeParam(TEXT("OceanFFTShape"));
 }
 
 
@@ -88,6 +89,8 @@ void AOceanActor::UpdateFollow()
 			}
 			MID->SetVectorParameterValue(FFTSizesParam, TileSizes);
 			MID->SetVectorParameterValue(FFTSlopesParam, Slopes);
+			const FOceanCrestShape& Shape = Ocean->GetCrestShape();
+			MID->SetVectorParameterValue(FFTShapeParam, FLinearColor(float(Shape.Strength), float(Shape.Hs), 0.f, 0.f));
 		}
 	}
 }

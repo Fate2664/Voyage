@@ -100,7 +100,17 @@ void UOceanStateSubsystem::RebuildWaves()
 	{
 		GerstnerWaves = nullptr;
 	}
-	SetWaveQuery(GerstnerWaves);
+	CrestShape = FOceanCrestShape();
+	if (FFTData && GerstnerWaves && Settings->FFT.CrestSharpening > 0.f)
+	{
+		CrestShape.Strength = Settings->FFT.CrestSharpening;
+		CrestShape.Hs = FFTData->SignificantHeight;
+		SetWaveQuery(MakeShared<FCrestSharpenedWaveQuery>(GerstnerWaves.ToSharedRef(), SeaLevel, CrestShape));
+	}
+	else
+	{
+		SetWaveQuery(GerstnerWaves);
+	}
 	UE_LOG(LogOcean, Log,
 	       TEXT(
 		       "Ocean waves: %s  seed=%d  wind=%.1fm/s @ %.0fdeg  fetch=%.0fkm  waves=%d  sum(QkA)=%.2f  Hs=%.2fm  Tp=%.1fs  Lp=%.0fm"

@@ -68,6 +68,8 @@ struct VOYAGEOCEAN_API FOceanFFTSettings
 	float FoamGain = 4.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT|Foam", meta = (ClampMin = "0.1", ClampMax = "30", Units = "Seconds"))
 	float FoamLifetime = 4.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "0", ClampMax = "2"))
+	float CrestSharpening = 0.f;
 };
 
 //A point on the ocean surface. Used for buoyancy calculations.
