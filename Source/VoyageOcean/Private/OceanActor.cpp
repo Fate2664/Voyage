@@ -179,18 +179,62 @@ void AOceanActor::Tick(float DeltaTime)
 void AOceanActor::PostRegisterAllComponents()
 {
 	Super::PostRegisterAllComponents();
+	PushConfig();
 	EnsureSetup();
 }
 
 #if WITH_EDITOR
+void AOceanActor::PreEditChange(FEditPropertyChain& PropertyAboutToChange)
+{
+	const auto* Member = PropertyAboutToChange.GetActiveMemberNode();
+	bEditingConfig = Member && Member->GetValue() && Member->GetValue()->GetFName() == GET_MEMBER_NAME_CHECKED(AOceanActor, Config);
+	UObject::PreEditChange(PropertyAboutToChange);
+}
+
+void AOceanActor::PreEditChange(FProperty* PropertyThatWillChange)
+{
+	if (bEditingConfig)
+	{
+		UObject::PreEditChange(PropertyThatWillChange);
+		return;
+	}
+	Super::PreEditChange(PropertyThatWillChange);
+}
+
 void AOceanActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 {
+	if (bEditingConfig)
+	{
+		if (Event.ChangeType != EPropertyChangeType::Interactive)
+		{
+			bEditingConfig = false;
+		}
+		UObject::PostEditChangeProperty(Event);
+		PushConfig();
+		return;
+	}
 	Super::PostEditChangeProperty(Event);
+	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(AOceanActor, Config))
+	{
+		return;
+	} 
 	bMeshDirty = true;
 	bTextureBound = false;
 	EnsureSetup();
 }
 #endif
+
+void AOceanActor::PushConfig()
+{
+	if (IsTemplate())
+	{
+		return;
+	}
+	if (UOceanStateSubsystem* Ocean = UOceanStateSubsystem::Get(this))
+	{
+		Ocean->ApplyConfig(Config, this);
+	}
+}
 
 void AOceanActor::BuildMesh()
 {

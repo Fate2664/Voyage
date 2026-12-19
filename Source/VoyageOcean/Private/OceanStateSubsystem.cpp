@@ -1,7 +1,6 @@
 ﻿#include "OceanStateSubsystem.h"
 #include "IOceanWaveQuery.h"
 #include "OceanDebug.h"
-#include "OceanSettings.h"
 #include "VoyageOcean.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -33,11 +32,8 @@ void UOceanStateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	OceanTime = 0.0;
 	EnsureWaveTextures();
 	EnsureFFTTargets();
-	RefreshFromSettings();
-#if WITH_EDITOR
-	SettingsChangedHandle = GetMutableDefault<UOceanSettings>()->OnSettingChanged().AddUObject(
-		this, &UOceanStateSubsystem::HandleSettingsChanged);
-#endif
+	FlatQuery = MakeShared<FFlatOceanWaveQuery>(SeaLevel);
+	SetWaveQuery(nullptr);
 }
 
 void UOceanStateSubsystem::Tick(float DeltaTime)
@@ -55,34 +51,39 @@ void UOceanStateSubsystem::Tick(float DeltaTime)
 #endif
 }
 
-void UOceanStateSubsystem::RefreshFromSettings()
+void UOceanStateSubsystem::ApplyConfig(const FOceanConfig& NewConfig, const UObject* Source)
 {
-	const UOceanSettings* Settings = GetDefault<UOceanSettings>();
-	Seed = Settings->Seed;
-	SeaLevel = Settings->SeaLevel;
-	SeaState = Settings->InitialSeaState;
+	if (Source && ConfigSource.IsValid() && ConfigSource.Get() != Source)
+	{
+		UE_LOG(LogOcean, Warning, TEXT("%s replaced the ocean config from %s. Only one ocean actor per level is supported."),
+			*GetNameSafe(Source), *GetNameSafe(ConfigSource.Get()));
+	}
+	ConfigSource = Source;
+	Config = NewConfig;
+	Seed = Config.Seed;
+	SeaLevel = Config.SeaLevel;
+	SeaState = Config.InitialSeaState;
 	FlatQuery = MakeShared<FFlatOceanWaveQuery>(SeaLevel);
 	RebuildWaves();
 }
 
 void UOceanStateSubsystem::RebuildWaves()
 {
-	const UOceanSettings* Settings = GetDefault<UOceanSettings>();
 	SpectrumInfo = FWaveSpectrumInfo();
 	FFTData.Reset();
 	TArray<FOceanGerstnerWave> Source;
-	double MaxSteepness = Settings->MaxSteepnessSum;
-	if (Settings->bUseTestWaves)
+	double MaxSteepness = Config.MaxSteepnessSum;
+	if (Config.bUseTestWaves)
 	{
-		Source = Settings->TestWaves.Num() > 0 ? Settings->TestWaves : FGerstnerWaveSet::MakeTestWaves();
+		Source = Config.TestWaves.Num() > 0 ? Config.TestWaves : FGerstnerWaveSet::MakeTestWaves();
 	}
 	else
 	{
-		Source = FWaveSpectrum(SeaState, Settings->Spectrum).GenerateWaves(Seed, &SpectrumInfo);
-		if (Settings->bUseFFT)
+		Source = FWaveSpectrum(SeaState, Config.Spectrum).GenerateWaves(Seed, &SpectrumInfo);
+		if (Config.bUseFFT)
 		{
 			FFTData = MakeShared<FOceanFFTData>(
-				FOceanFFTSpectrum::Build(SeaState, Settings->Spectrum, Settings->FFT, Seed));
+				FOceanFFTSpectrum::Build(SeaState, Config.Spectrum, Config.FFT, Seed));
 			FOceanFFTSpectrum::LogSummary(*FFTData, SpectrumInfo.SignificantHeight);
 			UploadFTTSpectrum();
 			if (FFTData->PhysicsWaves.Num() > 0)
@@ -94,16 +95,16 @@ void UOceanStateSubsystem::RebuildWaves()
 	}
 	if (Source.Num() > 0)
 	{
-		GerstnerWaves = MakeShared<FGerstnerWaveSet>(Source, SeaLevel, Settings->HeightQueryIterations, MaxSteepness);
+		GerstnerWaves = MakeShared<FGerstnerWaveSet>(Source, SeaLevel, Config.HeightQueryIterations, MaxSteepness);
 	}
 	else
 	{
 		GerstnerWaves = nullptr;
 	}
 	CrestShape = FOceanCrestShape();
-	if (FFTData && GerstnerWaves && Settings->FFT.CrestSharpening > 0.f)
+	if (FFTData && GerstnerWaves && Config.FFT.CrestSharpening > 0.f)
 	{
-		CrestShape.Strength = Settings->FFT.CrestSharpening;
+		CrestShape.Strength = Config.FFT.CrestSharpening;
 		CrestShape.Hs = FFTData->SignificantHeight;
 		SetWaveQuery(MakeShared<FCrestSharpenedWaveQuery>(GerstnerWaves.ToSharedRef(), SeaLevel, CrestShape));
 	}
@@ -115,7 +116,7 @@ void UOceanStateSubsystem::RebuildWaves()
 	       TEXT(
 		       "Ocean waves: %s  seed=%d  wind=%.1fm/s @ %.0fdeg  fetch=%.0fkm  waves=%d  sum(QkA)=%.2f  Hs=%.2fm  Tp=%.1fs  Lp=%.0fm"
 	       ),
-	       Settings->bUseTestWaves ? TEXT("TEST") : TEXT("JONSWAP"), Seed,
+	       Config.bUseTestWaves ? TEXT("TEST") : TEXT("JONSWAP"), Seed,
 	       SeaState.WindSpeed, SeaState.WindDirection, SeaState.Fetch,
 	       GerstnerWaves ? GerstnerWaves->Num() : 0,
 	       GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
@@ -196,7 +197,7 @@ void UOceanStateSubsystem::DispatchFFT()
 	Frame.Time = float(FMath::Fmod(OceanTime, FOceanFFTData::LoopPeriod));
 	const double FoamDt = FMath::Clamp(OceanTime - LastFFTTime, 0.0, 0.25);
 	LastFFTTime = OceanTime;
-	const FOceanFFTSettings& FFTSettings = GetDefault<UOceanSettings>()->FFT;
+	const FOceanFFTSettings& FFTSettings = Config.FFT;
 	Frame.FoamParams = FVector4f(FFTSettings.FoamThreshold, FFTSettings.FoamGain,
 	                             float(FMath::Exp(-FoamDt / FMath::Max(double(FFTSettings.FoamLifetime), 0.01))), 0.f);
 	TArray<FTextureRenderTargetResource*, TInlineAllocator<6>> Resources;
@@ -321,14 +322,6 @@ void UOceanStateSubsystem::SetSeaState(const FOceanSeaState& NewSeaState)
 	SeaState = NewSeaState;
 	RebuildWaves();
 }
-
-#if WITH_EDITOR
-void UOceanStateSubsystem::HandleSettingsChanged(UObject*, FPropertyChangedEvent&)
-{
-	RefreshFromSettings();
-}
-#endif
-
 
 TStatId UOceanStateSubsystem::GetStatId() const
 {
@@ -458,9 +451,6 @@ static FAutoConsoleCommandWithWorldAndArgs GOceanSetWindCommand(
 
 void UOceanStateSubsystem::Deinitialize()
 {
-#if WITH_EDITOR
-	GetMutableDefault<UOceanSettings>()->OnSettingChanged().Remove(SettingsChangedHandle);
-#endif
 	ActiveQuery.Reset();
 	GerstnerWaves.Reset();
 	FlatQuery.Reset();

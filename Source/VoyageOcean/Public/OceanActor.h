@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "OceanConfig.h"
 #include "OceanActor.generated.h"
 
 class UProceduralMeshComponent;
@@ -19,11 +20,15 @@ public:
 	virtual void PostRegisterAllComponents() override;
 	virtual bool ShouldTickIfViewportsOnly() const override { return true; }
 #if WITH_EDITOR
+	virtual void PreEditChange(FEditPropertyChain& PropertyAboutToChange) override;
+	virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
 #endif
 	
 	UPROPERTY(EditAnywhere, Category = Ocean)
 	TObjectPtr<UMaterialInterface> OceanMaterial;
+	UPROPERTY(EditAnywhere, Category = "Ocean|Simulation")
+	FOceanConfig Config;
 	//Vertex spacing for the inner most circle
 	UPROPERTY(EditAnywhere, Category = "Ocean|Mesh", meta = (ClampMin = "10", Units = "Centimeters"))
 	float InnerSpacing = 50.f;
@@ -46,6 +51,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 private:
+	void PushConfig();
 	void BuildMesh();
 	void UpdateFollow();
 	FVector GetViewLocation() const;
@@ -61,4 +67,5 @@ private:
 	double InnerHalfSize = 0.0;
 	bool bMeshDirty = true;
 	bool bTextureBound = false;
+	bool bEditingConfig = false;
 };

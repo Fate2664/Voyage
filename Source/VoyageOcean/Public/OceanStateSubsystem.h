@@ -1,8 +1,10 @@
 ﻿#pragma once
+
 #include "OceanTypes.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "WaveSpectrum.h"
 #include "OceanCrestShape.h"
+#include "OceanConfig.h"
 #include "OceanStateSubsystem.generated.h"
 
 class IOceanWaveQuery;
@@ -29,7 +31,8 @@ public:
 	const IOceanWaveQuery& GetWaveQuery() const { return *ActiveQuery; }
 	const FOceanCrestShape GetCrestShape() const { return CrestShape; }
 	void SetWaveQuery(TSharedPtr<IOceanWaveQuery> NewQuery);
-	void RefreshFromSettings();
+	void ApplyConfig(const FOceanConfig& NewConfig, const UObject* Source = nullptr);
+	const FOceanConfig& GetConfig() const { return Config; }
 	static FName GetWaveTextureParameterName();
 	UTextureRenderTarget2D* GetFFTDisplacement(int32 Cascade) const;
 	UTextureRenderTarget2D* GetFFTDerivatives(int32 Cascade) const;
@@ -61,11 +64,9 @@ private:
 	void RebuildWaves();
 	void DrawDebugStats() const;
 	void DrawDebugSurface() const;
-#if WITH_EDITOR
-	void HandleSettingsChanged(UObject* Settings, struct FPropertyChangedEvent& Event);
-	FDelegateHandle SettingsChangedHandle;
-#endif
 	
+	FOceanConfig Config;
+	TWeakObjectPtr<const UObject> ConfigSource;
 	TSharedPtr<FGerstnerWaveSet> GerstnerWaves;
 	TSharedPtr<const FOceanFFTData> FFTData;
 	FWaveSpectrumInfo SpectrumInfo;

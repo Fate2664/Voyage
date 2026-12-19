@@ -7,7 +7,7 @@ public class VoyageOcean : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[]
 		{
-			"Core", "CoreUObject", "Engine", "DeveloperSettings"
+			"Core", "CoreUObject", "Engine"
 		});
 		PrivateDependencyModuleNames.AddRange(new[] { "RenderCore", "RHI", "ProceduralMeshComponent", "VoyageOceanShaders" });
 		if (Target.bBuildEditor)
