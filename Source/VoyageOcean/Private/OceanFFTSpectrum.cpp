@@ -194,20 +194,15 @@ FOceanFFTData FOceanFFTSpectrum::Build(const FOceanSeaState& SeaState, const FOc
 	return Data;
 }
 
-void FOceanFFTSpectrum::LogSummary(const FOceanFFTData& Data, double GerstnerSignificantHeight)
+void FOceanFFTSpectrum::LogSummary(const FOceanFFTData& Data)
 {
 	double Fold2 = 0.0;
 	for (const FOceanFFTCascade& Info : Data.Cascades)
 	{
 		Fold2 += FMath::Square(Info.Choppiness * Info.RMSSlope);
 	}
-	const double Diff = GerstnerSignificantHeight > 0.0
-		                    ? 100.0 * (Data.SignificantHeight / GerstnerSignificantHeight - 1.0)
-		                    : 0.0;
-	UE_LOG(LogOcean, Log,
-	       TEXT("Ocean FFT: Hs=%.2fm (spectrum %.2fm, Gerstner %.2fm, %+.1f%%)  fold index %.2f  build %.1fms"),
-	       Data.SignificantHeight / 100.0, Data.ExpectedSignificantHeight / 100.0, GerstnerSignificantHeight / 100.0,
-	       Diff, FMath::Sqrt(Fold2), Data.BuildMs);
+	UE_LOG(LogOcean, Log, TEXT("Ocean FFT: Hs=%.2fm (spectrum %.2fm)  fold index %.2f  build %.1fms"),
+	   Data.SignificantHeight / 100.0, Data.ExpectedSignificantHeight / 100.0, FMath::Sqrt(Fold2), Data.BuildMs);
 	for (int32 C = 0; C < FOceanFFTData::NumCascades; C++)
 	{
 		const FOceanFFTCascade& Info = Data.Cascades[C];

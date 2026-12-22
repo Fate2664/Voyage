@@ -8,8 +8,7 @@ namespace
 	constexpr double MaxPhysicalKA = 0.45;
 }
 
-FGerstnerWaveSet::FGerstnerWaveSet(TConstArrayView<FOceanGerstnerWave> InWaves, double InSeaLevel, int32 InHeightIterations,
-                                   double InMaxSteepnessSum) : SeaLevel(InSeaLevel),
+FGerstnerWaveSet::FGerstnerWaveSet(TConstArrayView<FOceanGerstnerWave> InWaves, double InSeaLevel, int32 InHeightIterations) : SeaLevel(InSeaLevel),
                                                             HeightIterations(FMath::Max(InHeightIterations, 1))
 {
 	Waves.Reserve(InWaves.Num());
@@ -39,41 +38,6 @@ FGerstnerWaveSet::FGerstnerWaveSet(TConstArrayView<FOceanGerstnerWave> InWaves, 
 		Waves.Add(R);
 	}
 
-	if (SteepnessSum > InMaxSteepnessSum && SteepnessSum > 0.0)
-	{
-		const double Scale = InMaxSteepnessSum / SteepnessSum;
-		for (FWaveRuntime& R : Waves)
-		{
-			R.QA *= Scale;
-		}
-		UE_LOG(LogOcean, Warning, TEXT("Gerstner steepness sum %.2f exceeds %.2f; horizontal motion scaled by %.2f."),
-		       SteepnessSum, InMaxSteepnessSum, Scale);
-		SteepnessSum = InMaxSteepnessSum;
-	}
-}
-
-TArray<FOceanGerstnerWave> FGerstnerWaveSet::MakeTestWaves()
-{
-	auto Make = [](float Wavelength, float Amplitude, float Direction, float Steepness, float Phase)
-	{
-		FOceanGerstnerWave W;
-		W.WaveLength = Wavelength;
-		W.Amplitude = Amplitude;
-		W.DirectionDegrees = Direction;
-		W.Steepness = Steepness;
-		W.PhaseDegrees = Phase;
-		return W;
-	};
-	
-	return {
-		Make(12000.f, 200.f,   0.f, 0.6f,   0.f),
-		Make( 6000.f, 100.f,  25.f, 0.6f,  70.f),
-		Make( 3000.f,  50.f, -20.f, 0.5f, 140.f),
-		Make( 1500.f,  25.f,  50.f, 0.5f, 210.f),
-		Make(  700.f,  12.f, -45.f, 0.4f, 280.f),
-		Make(  350.f,   6.f,  70.f, 0.4f, 330.f),
-	};
-	
 }
 
 FGerstnerWaveSet::FPhaseArray FGerstnerWaveSet::GetPhases(double Time) const
@@ -176,22 +140,3 @@ void FGerstnerWaveSet::Evaluate(const FVector2D& RestXY, const FPhaseArray& Phas
 	}
 }
 
-int32 FGerstnerWaveSet::WriteGPUTexels(double Time, TArrayView<FLinearColor> Row0, TArrayView<FLinearColor> Row1) const
-{
-	check(Row0.Num() == Row1.Num());
-	const int32 Count = FMath::Min(Waves.Num(), Row0.Num());
-	for (int32 i = 0; i < Row0.Num(); ++i)
-	{
-		if (i >= Count)
-		{
-			Row0[i] = FLinearColor::Black;
-			Row1[i] = FLinearColor::Black;
-			continue;
-		}
-		const FWaveRuntime& W = Waves[i];
-		const double PhaseNow = FMath::Fmod(W.Phase - FMath::Fmod(W.Omega * Time, UE_DOUBLE_TWO_PI), UE_DOUBLE_TWO_PI);
-		Row0[i] = FLinearColor(float(W.Dir.X), float(W.Dir.Y), float(W.K), float(W.Omega));
-		Row1[i] = FLinearColor(float(W.Amplitude), float(W.QA), float(PhaseNow), 0.f);
-	}
-	return Count;
-}

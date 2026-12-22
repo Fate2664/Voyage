@@ -22,7 +22,6 @@ namespace
 	const FName LODParamsParam(TEXT("OceanLODParams"));
 	const FName WindParam(TEXT("OceanWind"));
 	const FName TimeParam(TEXT("OceanTime"));
-	const FName PeakParam(TEXT("OceanPeak"));
 	const FName FFTSizesParam(TEXT("OceanFFTSizes"));
 	const FName FFTDispParams[] = {TEXT("OceanDisp0"), TEXT("OceanDisp1"), TEXT("OceanDisp2")};
 	const FName FFTDerivParams[] = {TEXT("OceanDeriv0"), TEXT("OceanDeriv1"), TEXT("OceanDeriv2")};
@@ -70,15 +69,10 @@ void AOceanActor::UpdateFollow()
 			const FOceanSeaState& Sea = Ocean->GetSeaState();
 			const double Rad = FMath::DegreesToRadians(double(Sea.WindDirection));
 			const FOceanFFTData* FFTInfo = Ocean->GetFFTData();
-			const double Hs = FFTInfo ? FFTInfo->SignificantHeight : Ocean->GetSpectrumInfo().SignificantHeight;
+			const double Hs = FFTInfo ? FFTInfo->SignificantHeight : 0.0;
 			MID->SetVectorParameterValue(WindParam, FLinearColor(float(FMath::Cos(Rad)), float(FMath::Sin(Rad)),
-			                                                     Sea.WindSpeed, float(Hs)));
-
+													 Sea.WindSpeed, float(Hs)));
 			MID->SetScalarParameterValue(TimeParam, float(Ocean->GetOceanTime()));
-			const FWaveSpectrumInfo& Info = Ocean->GetSpectrumInfo();
-			const double PeakSpeed = Info.PeakPeriod > 0.0 ? (Info.PeakWavelength / 100.0) / Info.PeakPeriod : 8.0;
-			// m/s
-			MID->SetVectorParameterValue(PeakParam, FLinearColor(float(PeakSpeed), float(Info.PeakPeriod), 0.f, 0.f));
 			FLinearColor TileSizes(0.f, 0.f, 0.f, 0.f);
 			FLinearColor Slopes(0.f, 0.f, 0.f, 0.f);
 			if (const FOceanFFTData* FFT = Ocean->GetFFTData())
@@ -144,9 +138,8 @@ void AOceanActor::EnsureSetup()
 	if (!bTextureBound)
 	{
 		const UOceanStateSubsystem* Ocean = UOceanStateSubsystem::Get(this);
-		if (Ocean && Ocean->GetWaveTexture())
+		if (Ocean && Ocean->GetFFTDisplacement(0))
 		{
-			MID->SetTextureParameterValue(UOceanStateSubsystem::GetWaveTextureParameterName(), Ocean->GetWaveTexture());
 			for (int32 C = 0; C < FOceanFFTData::NumCascades; C++)
 			{
 				if (UTextureRenderTarget2D* Disp = Ocean->GetFFTDisplacement(C))

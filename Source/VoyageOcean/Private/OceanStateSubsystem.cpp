@@ -30,7 +30,6 @@ void UOceanStateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	OceanTime = 0.0;
-	EnsureWaveTextures();
 	EnsureFFTTargets();
 	FlatQuery = MakeShared<FFlatOceanWaveQuery>(SeaLevel);
 	SetWaveQuery(nullptr);
@@ -43,7 +42,6 @@ void UOceanStateSubsystem::Tick(float DeltaTime)
 	{
 		OceanTime += static_cast<double>(DeltaTime) * OceanDebug::CVarTimeScale.GetValueOnGameThread();
 	}
-	UploadWaveTexture();
 	DispatchFFT();
 #if !UE_BUILD_SHIPPING
 	DrawDebugStats();
@@ -69,40 +67,20 @@ void UOceanStateSubsystem::ApplyConfig(const FOceanConfig& NewConfig, const UObj
 
 void UOceanStateSubsystem::RebuildWaves()
 {
-	SpectrumInfo = FWaveSpectrumInfo();
-	FFTData.Reset();
-	TArray<FOceanGerstnerWave> Source;
-	double MaxSteepness = Config.MaxSteepnessSum;
-	if (Config.bUseTestWaves)
+	FFTData = MakeShared<FOceanFFTData>(FOceanFFTSpectrum::Build(SeaState, Config.Spectrum, Config.FFT, Seed));
+	FOceanFFTSpectrum::LogSummary(*FFTData);
+	UploadFTTSpectrum();
+	if (FFTData->PhysicsWaves.Num() > 0)
 	{
-		Source = Config.TestWaves.Num() > 0 ? Config.TestWaves : FGerstnerWaveSet::MakeTestWaves();
-	}
-	else
-	{
-		Source = FWaveSpectrum(SeaState, Config.Spectrum).GenerateWaves(Seed, &SpectrumInfo);
-		if (Config.bUseFFT)
-		{
-			FFTData = MakeShared<FOceanFFTData>(
-				FOceanFFTSpectrum::Build(SeaState, Config.Spectrum, Config.FFT, Seed));
-			FOceanFFTSpectrum::LogSummary(*FFTData, SpectrumInfo.SignificantHeight);
-			UploadFTTSpectrum();
-			if (FFTData->PhysicsWaves.Num() > 0)
-			{
-				Source = FFTData->PhysicsWaves;
-				MaxSteepness = TNumericLimits<double>::Max();
-			}
-		}
-	}
-	if (Source.Num() > 0)
-	{
-		GerstnerWaves = MakeShared<FGerstnerWaveSet>(Source, SeaLevel, Config.HeightQueryIterations, MaxSteepness);
+		// Buoyancy: the largest FFT waves as an analytic Gerstner set the CPU can query
+		GerstnerWaves = MakeShared<FGerstnerWaveSet>(FFTData->PhysicsWaves, SeaLevel, Config.HeightQueryIterations);
 	}
 	else
 	{
 		GerstnerWaves = nullptr;
 	}
 	CrestShape = FOceanCrestShape();
-	if (FFTData && GerstnerWaves && Config.FFT.CrestSharpening > 0.f)
+	if (GerstnerWaves && Config.FFT.CrestSharpening > 0.f)
 	{
 		CrestShape.Strength = Config.FFT.CrestSharpening;
 		CrestShape.Hs = FFTData->SignificantHeight;
@@ -112,16 +90,11 @@ void UOceanStateSubsystem::RebuildWaves()
 	{
 		SetWaveQuery(GerstnerWaves);
 	}
-	UE_LOG(LogOcean, Log,
-	       TEXT(
-		       "Ocean waves: %s  seed=%d  wind=%.1fm/s @ %.0fdeg  fetch=%.0fkm  waves=%d  sum(QkA)=%.2f  Hs=%.2fm  Tp=%.1fs  Lp=%.0fm"
-	       ),
-	       Config.bUseTestWaves ? TEXT("TEST") : TEXT("JONSWAP"), Seed,
-	       SeaState.WindSpeed, SeaState.WindDirection, SeaState.Fetch,
-	       GerstnerWaves ? GerstnerWaves->Num() : 0,
-	       GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
-	       SpectrumInfo.SignificantHeight / 100.0, SpectrumInfo.PeakPeriod, SpectrumInfo.PeakWavelength / 100.0);
-	UploadWaveTexture();
+	UE_LOG(LogOcean, Log, TEXT("Ocean waves: seed=%d  wind=%.1fm/s @ %.0fdeg  fetch=%.0fkm  physics waves=%d  sum(QkA)=%.2f  Hs=%.2fm"),
+		   Seed, SeaState.WindSpeed, SeaState.WindDirection, SeaState.Fetch,
+		   GerstnerWaves ? GerstnerWaves->Num() : 0,
+		   GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
+		   FFTData->SignificantHeight / 100.0);
 }
 
 #pragma region FFT
@@ -240,65 +213,6 @@ void UOceanStateSubsystem::DispatchFFT()
 
 #pragma endregion
 
-#pragma region Wave Texture
-
-FName UOceanStateSubsystem::GetWaveTextureParameterName()
-{
-	static const FName Name(TEXT("OceanWaveData"));
-	return Name;
-}
-
-void UOceanStateSubsystem::EnsureWaveTextures()
-{
-	if (WaveTexture || !FApp::CanEverRender())
-		return;
-
-	constexpr int32 W = FGerstnerWaveSet::MaxGPUWaves;
-	const FName TexName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), TEXT("OceanWaveData"));
-
-	WaveTexture = UTexture2D::CreateTransient(W, 2, PF_A32B32G32R32F, TexName);
-	WaveTexture->Filter = TF_Nearest;
-	WaveTexture->SRGB = false;
-	WaveTexture->AddressX = TA_Clamp;
-	WaveTexture->AddressY = TA_Clamp;
-	WaveTexture->NeverStream = true;
-	WaveTexture->UpdateResource();
-	GPUTexels.SetNumZeroed(W * 2);
-}
-
-void UOceanStateSubsystem::UploadWaveTexture()
-{
-	if (!WaveTexture)
-		return;
-
-	constexpr int32 W = FGerstnerWaveSet::MaxGPUWaves;
-	TArrayView<FLinearColor> Row0(GPUTexels.GetData(), W);
-	TArrayView<FLinearColor> Row1(GPUTexels.GetData() + W, W);
-
-	if (GerstnerWaves && ActiveQuery.Get() == GerstnerWaves.Get())
-	{
-		GPUWaveCount = GerstnerWaves->WriteGPUTexels(OceanTime, Row0, Row1);
-	}
-	else
-	{
-		FMemory::Memzero(GPUTexels.GetData(), GPUTexels.Num() * sizeof(FLinearColor));
-		GPUWaveCount = 0;
-	}
-
-	const uint32 Bytes = GPUTexels.Num() * sizeof(FLinearColor);
-	uint8* Copy = static_cast<uint8*>(FMemory::Malloc(Bytes));
-	FMemory::Memcpy(Copy, GPUTexels.GetData(), Bytes);
-	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, W, 2);
-	WaveTexture->UpdateTextureRegions(0, 1, Region, W * sizeof(FLinearColor), sizeof(FLinearColor), Copy,
-	                                  [](uint8* SrcData, const FUpdateTextureRegion2D* Regions)
-	                                  {
-		                                  FMemory::Free(SrcData);
-		                                  delete Regions;
-	                                  });
-}
-
-#pragma endregion
-
 #pragma region Helper Methods
 
 UOceanStateSubsystem* UOceanStateSubsystem::Get(const UObject* WorldContext)
@@ -353,17 +267,12 @@ void UOceanStateSubsystem::DrawDebugStats() const
 		                                 OceanDebug::CVarPaused.GetValueOnGameThread() ? TEXT(" PAUSED") : TEXT(""),
 		                                 Seed, SeaState.WindSpeed, SeaState.WindDirection, SeaState.Fetch, TestHeight));
 	GEngine->AddOnScreenDebugMessage(StatsKey + 1, 0.f, FColor::Cyan,
-	                                 FString::Printf(
-		                                 TEXT("Waves=%d  sum(QkA)=%.2f  Hs=%.2fm  Tp=%.1fs  Lp=%.0fm  (%s)"),
-		                                 GerstnerWaves ? GerstnerWaves->Num() : 0,
-		                                 GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
-		                                 SpectrumInfo.SignificantHeight / 100.0, SpectrumInfo.PeakPeriod,
-		                                 SpectrumInfo.PeakWavelength / 100.0,
-		                                 !GerstnerWaves
-			                                 ? TEXT("Flat")
-			                                 : SpectrumInfo.WaveCount > 0
-			                                 ? TEXT("JONSWAP")
-			                                 : TEXT("Test")));
+								 FString::Printf(TEXT("FFT Hs=%.2fm  physics waves=%d  sum(QkA)=%.2f%s"),
+												 FFTData ? FFTData->SignificantHeight / 100.0 : 0.0,
+												 GerstnerWaves ? GerstnerWaves->Num() : 0,
+												 GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
+												 GerstnerWaves ? TEXT("") : TEXT("  (flat: no ocean actor)")));
+
 }
 
 void UOceanStateSubsystem::DrawDebugSurface() const
@@ -455,7 +364,6 @@ void UOceanStateSubsystem::Deinitialize()
 	GerstnerWaves.Reset();
 	FlatQuery.Reset();
 	FFTData.Reset();
-	WaveTexture = nullptr;
 	if (FFTRenderer)
 	{
 		ENQUEUE_RENDER_COMMAND(OceanFFTRelease)([Renderer = MoveTemp(FFTRenderer)](FRHICommandListImmediate&) mutable

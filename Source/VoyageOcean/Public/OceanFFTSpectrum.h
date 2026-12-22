@@ -36,5 +36,5 @@ class VOYAGEOCEAN_API FOceanFFTSpectrum
 public:
 	static FOceanFFTData Build(const FOceanSeaState& SeaState, const FOceanSpectrumSettings& SpectrumSettings,
 	                           const FOceanFFTSettings& FFTSettings, int32 Seed);
-	static void LogSummary(const FOceanFFTData& Data, double GerstnerSignificantHeight);
+	static void LogSummary(const FOceanFFTData& Data);
 };

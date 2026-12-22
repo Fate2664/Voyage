@@ -8,10 +8,8 @@ struct FOceanGerstnerWave;
 class VOYAGEOCEAN_API FGerstnerWaveSet final : public IOceanWaveQuery
 {
 public:
-	FGerstnerWaveSet(TConstArrayView<FOceanGerstnerWave> InWaves, double InSeaLevel, int32 InHeightIterations,
-	                 double InMaxSteepnessSum);
+	FGerstnerWaveSet(TConstArrayView<FOceanGerstnerWave> InWaves, double InSeaLevel, int32 InHeightIterations);
 	
-	static TArray<FOceanGerstnerWave> MakeTestWaves();
 	
 	virtual FVector GetDisplacement(const FVector2D& RestXY, double Time) const override;
 	virtual double GetHeight(const FVector2D& WorldXY, double Time) const override;
@@ -21,11 +19,6 @@ public:
 	FVector2D FindRestPosition(const FVector2D& WorldXY, double Time) const;
 	int32 Num() const { return Waves.Num(); }
 	double GetSteepnessSum() const { return SteepnessSum; }
-	static constexpr int32 MaxGPUWaves = 64;
-	
-	//Packs this frame's waves for the material. Row0 = (Dir.X, Dir.Y, K, Omega),
-	//Row1 = (Amplitude, QA, Phase, 0). 
-	int32 WriteGPUTexels(double Time, TArrayView<FLinearColor> Row0, TArrayView<FLinearColor> Row1) const; 
 	
 private:
 	struct FWaveRuntime

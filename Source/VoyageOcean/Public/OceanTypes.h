@@ -19,21 +19,12 @@ USTRUCT(BlueprintType)
 struct VOYAGEOCEAN_API FOceanSpectrumSettings
 {
 	GENERATED_BODY()
-	
-	//Number of Gerstner waves generated from the spectrum
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spectrum", meta = (ClampMin = "4", ClampMax = "64"))
-	int32 WaveCount = 48;
+	// JONSWAP peak sharpness: higher = energy concentrated around the peak wavelength
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spectrum", meta = (ClampMin = "1", ClampMax = "7"))
 	float PeakEnhancement = 3.3f;
 	// Multiplier on the directional spreading exponent. >1 = waves more aligned with the wind, <1 = more confused sea.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spectrum", meta = (ClampMin = "0.1", ClampMax = "4"))
 	float SpreadingScale = 1.f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spectrum", meta = (ClampMin = "50", Units = "Centimeters"))
-	float MinWaveLength = 300.f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spectrum", meta = (ClampMin = "2", ClampMax = "20"))
-	float MaxFrequencyRatio = 8.f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spectrum", meta = (ClampMin = "0", ClampMax = "1"))
-	float Choppiness = 0.6f;
 };
 
 USTRUCT(BlueprintType)
