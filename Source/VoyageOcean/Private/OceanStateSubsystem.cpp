@@ -26,6 +26,35 @@ static_assert(
 	FOceanFFTRenderer::Size == FOceanFFTData::Size && FOceanFFTRenderer::NumCascades == FOceanFFTData::NumCascades,
 	"CPU spectrum and GPU renderer disagree on FFT size");
 
+namespace
+{
+	//Settings that change the spectrum
+	bool SpectrumChanged(const FOceanConfig& A, const FOceanConfig& B)
+	{
+		return A.Seed != B.Seed
+			|| A.InitialSeaState.WindSpeed != B.InitialSeaState.WindSpeed
+			|| A.InitialSeaState.WindDirection != B.InitialSeaState.WindDirection
+			|| A.InitialSeaState.Fetch != B.InitialSeaState.Fetch
+			|| A.Spectrum.PeakEnhancement != B.Spectrum.PeakEnhancement
+			|| A.Spectrum.SpreadingScale != B.Spectrum.SpreadingScale
+			|| A.FFT.Cascade0Size != B.FFT.Cascade0Size
+			|| A.FFT.Cascade1Size != B.FFT.Cascade1Size
+			|| A.FFT.Cascade2Size != B.FFT.Cascade2Size
+			|| A.FFT.AmplitudeScale != B.FFT.AmplitudeScale
+			|| A.FFT.bMatchSpectrumEnergy != B.FFT.bMatchSpectrumEnergy
+			|| A.FFT.PhysicsWaveCount != B.FFT.PhysicsWaveCount;
+	}
+	//Settings that change the physics for buoyancy.
+	bool PhysicsChanged(const FOceanConfig& A, const FOceanConfig& B)
+	{
+		return A.SeaLevel != B.SeaLevel
+		|| A.HeightQueryIterations != B.HeightQueryIterations
+		|| A.FFT.Choppiness != B.FFT.Choppiness
+		|| A.FFT.FoldLimit != B.FFT.FoldLimit
+		|| A.FFT.CrestSharpening != B.FFT.CrestSharpening;
+	}
+}
+
 void UOceanStateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -40,7 +69,7 @@ void UOceanStateSubsystem::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	if (OceanDebug::CVarPaused.GetValueOnGameThread() == 0)
 	{
-		OceanTime += static_cast<double>(DeltaTime) * OceanDebug::CVarTimeScale.GetValueOnGameThread();
+		OceanTime += static_cast<double>(DeltaTime) * OceanDebug::CVarTimeScale.GetValueOnGameThread() * Config.WaveSpeed;
 	}
 	DispatchFFT();
 #if !UE_BUILD_SHIPPING
@@ -57,12 +86,28 @@ void UOceanStateSubsystem::ApplyConfig(const FOceanConfig& NewConfig, const UObj
 			*GetNameSafe(Source), *GetNameSafe(ConfigSource.Get()));
 	}
 	ConfigSource = Source;
+	const bool bSpectrumChanged = !FFTData || SpectrumChanged(Config, NewConfig);
+	const bool bPhysicsChanged = PhysicsChanged(Config, NewConfig);
 	Config = NewConfig;
-	Seed = Config.Seed;
-	SeaLevel = Config.SeaLevel;
-	SeaState = Config.InitialSeaState;
-	FlatQuery = MakeShared<FFlatOceanWaveQuery>(SeaLevel);
-	RebuildWaves();
+	if (bSpectrumChanged)
+	{
+		Seed = Config.Seed;
+		SeaState = Config.InitialSeaState;
+	}
+	if (bSpectrumChanged || bPhysicsChanged)
+	{
+		SeaLevel = Config.SeaLevel;
+		FlatQuery = MakeShared<FFlatOceanWaveQuery>(SeaLevel);
+	}
+	if (bSpectrumChanged)
+	{
+		RebuildWaves();
+	}
+	else if (bPhysicsChanged)
+	{
+		RebuildPhysics();
+	}
+	//Anything else is read live every frame
 }
 
 void UOceanStateSubsystem::RebuildWaves()
@@ -70,6 +115,16 @@ void UOceanStateSubsystem::RebuildWaves()
 	FFTData = MakeShared<FOceanFFTData>(FOceanFFTSpectrum::Build(SeaState, Config.Spectrum, Config.FFT, Seed));
 	FOceanFFTSpectrum::LogSummary(*FFTData);
 	UploadFTTSpectrum();
+	RebuildPhysics();
+}
+
+void UOceanStateSubsystem::RebuildPhysics()
+{
+	if (!FFTData)
+	{
+		return;
+	}
+	FOceanFFTSpectrum::ApplyChoppiness(*FFTData, Config.FFT);
 	if (FFTData->PhysicsWaves.Num() > 0)
 	{
 		// Buoyancy: the largest FFT waves as an analytic Gerstner set the CPU can query
@@ -95,6 +150,7 @@ void UOceanStateSubsystem::RebuildWaves()
 		   GerstnerWaves ? GerstnerWaves->Num() : 0,
 		   GerstnerWaves ? GerstnerWaves->GetSteepnessSum() : 0.0,
 		   FFTData->SignificantHeight / 100.0);
+	
 }
 
 #pragma region FFT

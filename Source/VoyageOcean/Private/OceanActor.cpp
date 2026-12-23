@@ -12,12 +12,16 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "OceanPreset.h"
 #if WITH_EDITOR
 #include "LevelEditorViewport.h"
+#include "IAssetTools.h"
+#include "Factories/DataAssetFactory.h"
 #endif
 
 namespace
 {
+	const FName NormalStrengthParam(TEXT("OceanNormalStrength"));
 	const FName LODCenterParam(TEXT("OceanLODCenter"));
 	const FName LODParamsParam(TEXT("OceanLODParams"));
 	const FName WindParam(TEXT("OceanWind"));
@@ -71,7 +75,7 @@ void AOceanActor::UpdateFollow()
 			const FOceanFFTData* FFTInfo = Ocean->GetFFTData();
 			const double Hs = FFTInfo ? FFTInfo->SignificantHeight : 0.0;
 			MID->SetVectorParameterValue(WindParam, FLinearColor(float(FMath::Cos(Rad)), float(FMath::Sin(Rad)),
-													 Sea.WindSpeed, float(Hs)));
+			                                                     Sea.WindSpeed, float(Hs)));
 			MID->SetScalarParameterValue(TimeParam, float(Ocean->GetOceanTime()));
 			FLinearColor TileSizes(0.f, 0.f, 0.f, 0.f);
 			FLinearColor Slopes(0.f, 0.f, 0.f, 0.f);
@@ -79,7 +83,8 @@ void AOceanActor::UpdateFollow()
 			{
 				TileSizes = FLinearColor(float(FFT->Cascades[0].TileSize), float(FFT->Cascades[1].TileSize),
 				                         float(FFT->Cascades[2].TileSize), 0.f);
-				Slopes = FLinearColor(float(FFT->Cascades[0].RMSSlope), float(FFT->Cascades[1].RMSSlope), float(FFT->Cascades[2].RMSSlope), 0.f);
+				Slopes = FLinearColor(float(FFT->Cascades[0].RMSSlope), float(FFT->Cascades[1].RMSSlope),
+				                      float(FFT->Cascades[2].RMSSlope), 0.f);
 			}
 			MID->SetVectorParameterValue(FFTSizesParam, TileSizes);
 			MID->SetVectorParameterValue(FFTSlopesParam, Slopes);
@@ -132,6 +137,7 @@ void AOceanActor::EnsureSetup()
 		bTextureBound = false;
 	}
 	Mesh->SetMaterial(0, MID);
+	ApplyMaterialParams();
 	MID->SetVectorParameterValue(LODParamsParam,
 	                             FLinearColor(InnerSpacing, float(InnerHalfSize), float(SnapStep * 0.5),
 	                                          MinSamplesPerWave));
@@ -180,7 +186,9 @@ void AOceanActor::PostRegisterAllComponents()
 void AOceanActor::PreEditChange(FEditPropertyChain& PropertyAboutToChange)
 {
 	const auto* Member = PropertyAboutToChange.GetActiveMemberNode();
-	bEditingConfig = Member && Member->GetValue() && Member->GetValue()->GetFName() == GET_MEMBER_NAME_CHECKED(AOceanActor, Config);
+	const FName MemberName = Member && Member->GetValue() ? Member->GetValue()->GetFName() : NAME_None;
+	bEditingConfig = MemberName == GET_MEMBER_NAME_CHECKED(AOceanActor, Config)
+		|| MemberName == GET_MEMBER_NAME_CHECKED(AOceanActor, Preset);
 	UObject::PreEditChange(PropertyAboutToChange);
 }
 
@@ -210,15 +218,66 @@ void AOceanActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(AOceanActor, Config))
 	{
 		return;
-	} 
+	}
 	bMeshDirty = true;
 	bTextureBound = false;
 	EnsureSetup();
 }
+
+void AOceanActor::RefreshFromPreset(const UOceanPreset* ChangedPreset)
+{
+	if (Preset && Preset == ChangedPreset)
+	{
+		PushConfig();
+	}
+}
+
+void AOceanActor::SaveAsNewPreset()
+{
+	UDataAssetFactory* Factory = NewObject<UDataAssetFactory>();
+	Factory->DataAssetClass = UOceanPreset::StaticClass();
+	UObject* Asset = IAssetTools::Get().CreateAssetWithDialog(
+		TEXT("DA_OceanPreset"), TEXT("/Game/Simbank"), UOceanPreset::StaticClass(), Factory, NAME_None, false);
+	if (UOceanPreset* NewPreset = Cast<UOceanPreset>(Asset))
+	{
+		NewPreset->Config = Config;
+		NewPreset->MarkPackageDirty();
+	}
+}
 #endif
+
+void AOceanActor::ApplyMaterialParams()
+{
+	if (!MID)
+	{
+		return;
+	}
+	//Surface
+	MID->SetScalarParameterValue(NormalStrengthParam, Config.NormalStrength);
+	MID->SetScalarParameterValue(TEXT("DetailStrength"), Config.DetailStrength);
+	MID->SetScalarParameterValue(TEXT("SlopeRoughness"), Config.SlopeRoughness);
+	//Foam
+	//Crests turn solid white slightly before they start leaving a foam trail
+	MID->SetScalarParameterValue(TEXT("FoamThreshold"), Config.FFT.FoamThreshold + 0.08f);
+	MID->SetScalarParameterValue(TEXT("FoamCoverage"), Config.FoamCoverage);
+	MID->SetScalarParameterValue(TEXT("FoamSoftness"), Config.FoamSoftness);
+	MID->SetScalarParameterValue(TEXT("FoamAmbient"), Config.FoamAmbient);
+	MID->SetVectorParameterValue(TEXT("FoamCascadeWeights"), FLinearColor(Config.FoamCascadeWeights));
+	MID->SetVectorParameterValue(TEXT("FoamColor"), Config.FoamColor);
+	//Water
+	MID->SetVectorParameterValue(TEXT("Absorption"), Config.Absorption);
+	MID->SetVectorParameterValue(TEXT("ScatterDeep"), Config.ScatterDeep);
+	MID->SetVectorParameterValue(TEXT("ScatterCrest"), Config.ScatterCrest);
+	MID->SetVectorParameterValue(TEXT("WaterFill"), Config.WaterFill);
+	MID->SetVectorParameterValue(TEXT("CrestFill"), Config.CrestFill);
+}
 
 void AOceanActor::PushConfig()
 {
+	if (Preset)
+	{
+		Config = Preset->Config;
+	}
 	if (IsTemplate())
 	{
 		return;
@@ -227,6 +286,7 @@ void AOceanActor::PushConfig()
 	{
 		Ocean->ApplyConfig(Config, this);
 	}
+	ApplyMaterialParams();
 }
 
 void AOceanActor::BuildMesh()

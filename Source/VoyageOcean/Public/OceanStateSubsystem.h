@@ -54,13 +54,14 @@ private:
 	void UploadFTTSpectrum();
 	void DispatchFFT();
 	void RebuildWaves();
+	void RebuildPhysics();
 	void DrawDebugStats() const;
 	void DrawDebugSurface() const;
 	
 	FOceanConfig Config;
 	TWeakObjectPtr<const UObject> ConfigSource;
 	TSharedPtr<FGerstnerWaveSet> GerstnerWaves;
-	TSharedPtr<const FOceanFFTData> FFTData;
+	TSharedPtr<FOceanFFTData> FFTData;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTextureRenderTarget2D>> FFTDisplacement;
 	UPROPERTY(Transient)

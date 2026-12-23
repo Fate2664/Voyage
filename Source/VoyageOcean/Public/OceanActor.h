@@ -8,6 +8,7 @@
 class UProceduralMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+class UOceanPreset;
 
 UCLASS()
 class VOYAGEOCEAN_API AOceanActor : public AActor
@@ -23,11 +24,17 @@ public:
 	virtual void PreEditChange(FEditPropertyChain& PropertyAboutToChange) override;
 	virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	void RefreshFromPreset(const UOceanPreset* ChangedPreset);
+	//Saves the current settings as a new preset asset
+	UFUNCTION(CallInEditor, Category = "Ocean")
+	void SaveAsNewPreset();
 #endif
 	
 	UPROPERTY(EditAnywhere, Category = Ocean)
 	TObjectPtr<UMaterialInterface> OceanMaterial;
-	UPROPERTY(EditAnywhere, Category = "Ocean|Simulation")
+	UPROPERTY(EditAnywhere, Category = "Ocean")
+	TObjectPtr<UOceanPreset> Preset;
+	UPROPERTY(EditAnywhere, Category = "Ocean", meta = (ShowOnlyInnerProperties, EditCondition = "Preset == nullptr"))
 	FOceanConfig Config;
 	//Vertex spacing for the inner most circle
 	UPROPERTY(EditAnywhere, Category = "Ocean|Mesh", meta = (ClampMin = "10", Units = "Centimeters"))
@@ -52,6 +59,7 @@ protected:
 	virtual void BeginPlay() override;
 private:
 	void PushConfig();
+	void ApplyMaterialParams();
 	void BuildMesh();
 	void UpdateFollow();
 	FVector GetViewLocation() const;

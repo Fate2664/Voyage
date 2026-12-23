@@ -12,7 +12,7 @@ public class VoyageOcean : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new[] { "RenderCore", "RHI", "ProceduralMeshComponent", "VoyageOceanShaders" });
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.Add("UnrealEd");
+			PrivateDependencyModuleNames.AddRange(new[] {"UnrealEd", "AssetTools"});
 		}
 	}
 }

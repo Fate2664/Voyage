@@ -66,6 +66,7 @@ namespace
 		});
 		const int32 Count = FMath::Clamp(WaveCount, 0, Modes.Num());
 		Data.PhysicsWaves.Reset(Count);
+		Data.PhysicsWaveCascades.Reset(Count);
 		double KeptEnergy = 0.0;
 		for (int32 i = 0; i < Count; i++)
 		{
@@ -83,6 +84,7 @@ namespace
 			Wave.PhaseDegrees = float(FMath::RadiansToDegrees(FMath::Atan2(double(H.Y), double(H.X)) + UE_DOUBLE_HALF_PI));
 			Wave.AngularFrequency = Data.Omega[Flat];
 			Data.PhysicsWaves.Add(Wave);
+			Data.PhysicsWaveCascades.Add(uint8(Mode.Cascade));
 			KeptEnergy += 0.5 * double(Mode.Amplitude) * Mode.Amplitude;
 		}
 		Data.PhysicsEnergy = TotalEnergy > 0.0 ? KeptEnergy / TotalEnergy : 0.0;
@@ -181,18 +183,32 @@ FOceanFFTData FOceanFFTSpectrum::Build(const FOceanSeaState& SeaState, const FOc
 		}
 		Info.SignificantHeight = 4.0 * FMath::Sqrt(M0) * 100.0;
 		Info.RMSSlope = FMath::Sqrt(Slope2);
-		const double Cap = FFTSettings.FoldLimit / FMath::Max(Info.RMSSlope, 1e-6);
-		Info.bFoldLimit = Cap < FFTSettings.Choppiness;
-		Info.Choppiness = float(FMath::Min(double(FFTSettings.Choppiness), Cap));
 		TotalM0 += M0;
 		TotalExpectedM0 += ExpectedM0;
 	}
 	Data.SignificantHeight = 4.0 * FMath::Sqrt(TotalM0) * 100.0;
 	Data.ExpectedSignificantHeight = 4.0 * FMath::Sqrt(TotalExpectedM0) * 100.0;
 	ExtractPhysicsWaves(Data, FFTSettings.PhysicsWaveCount);
+	ApplyChoppiness(Data, FFTSettings);
 	Data.BuildMs = (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
 	return Data;
 }
+
+void FOceanFFTSpectrum::ApplyChoppiness(FOceanFFTData& Data, const FOceanFFTSettings& FFTSettings)
+{
+	for (FOceanFFTCascade& Info : Data.Cascades)
+	{
+		const double Cap = FFTSettings.FoldLimit / FMath::Max(Info.RMSSlope, 1e-6);
+		Info.bFoldLimit = Cap < FFTSettings.Choppiness;
+		Info.Choppiness = float(FMath::Min(double(FFTSettings.Choppiness), Cap));
+	}
+	for (int32 i = 0; i < Data.PhysicsWaves.Num(); i++)
+	{
+		Data.PhysicsWaves[i].Steepness = Data.Cascades[Data.PhysicsWaveCascades[i]].Choppiness;
+	}
+}
+
+#pragma region Logging
 
 void FOceanFFTSpectrum::LogSummary(const FOceanFFTData& Data)
 {
@@ -221,3 +237,4 @@ void FOceanFFTSpectrum::LogSummary(const FOceanFFTData& Data)
 			   Data.PhysicsWaves[0].Amplitude / 100.0, Data.PhysicsWaves.Last().Amplitude / 100.0);
 	}
 }
+#pragma endregion

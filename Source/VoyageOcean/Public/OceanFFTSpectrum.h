@@ -28,6 +28,7 @@ struct VOYAGEOCEAN_API FOceanFFTData
 	double ExpectedSignificantHeight = 0.0;
 	double BuildMs = 0.0;
 	TArray<FOceanGerstnerWave> PhysicsWaves;	//Largest waves
+	TArray<uint8> PhysicsWaveCascades;		//Which cascade each physics wave came from
 	double PhysicsEnergy = 0.0;
 };
 
@@ -36,5 +37,6 @@ class VOYAGEOCEAN_API FOceanFFTSpectrum
 public:
 	static FOceanFFTData Build(const FOceanSeaState& SeaState, const FOceanSpectrumSettings& SpectrumSettings,
 	                           const FOceanFFTSettings& FFTSettings, int32 Seed);
+	static void ApplyChoppiness(FOceanFFTData& Data, const FOceanFFTSettings& FFTSettings);
 	static void LogSummary(const FOceanFFTData& Data);
 };
