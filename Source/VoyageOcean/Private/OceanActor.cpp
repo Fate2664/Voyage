@@ -13,6 +13,7 @@
 #include "Components/SceneComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "OceanPreset.h"
+#include "UObject/ObjectSaveContext.h"
 #if WITH_EDITOR
 #include "LevelEditorViewport.h"
 #include "IAssetTools.h"
@@ -180,6 +181,17 @@ void AOceanActor::PostRegisterAllComponents()
 	Super::PostRegisterAllComponents();
 	PushConfig();
 	EnsureSetup();
+}
+
+void AOceanActor::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+	//The mesh is rebuilt from the settings on load, so keep its vertices (hundreds of MB) out of the level file
+	if (Mesh && !IsTemplate())
+	{
+		Mesh->ClearAllMeshSections();
+		bMeshDirty = true;
+	}
 }
 
 #if WITH_EDITOR

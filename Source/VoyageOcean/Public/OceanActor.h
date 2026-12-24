@@ -19,6 +19,7 @@ public:
 	AOceanActor();
 	virtual void Tick(float DeltaTime) override;
 	virtual void PostRegisterAllComponents() override;
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	virtual bool ShouldTickIfViewportsOnly() const override { return true; }
 #if WITH_EDITOR
 	virtual void PreEditChange(FEditPropertyChain& PropertyAboutToChange) override;
