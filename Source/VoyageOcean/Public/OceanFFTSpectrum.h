@@ -17,10 +17,10 @@ struct VOYAGEOCEAN_API FOceanFFTCascade
 
 struct VOYAGEOCEAN_API FOceanFFTData
 {
-	static constexpr int32 Size = 256;
 	static constexpr int32 NumCascades = 3;
-	static constexpr int32 TexelsPerCascade = Size * Size;
 	static constexpr double LoopPeriod = 1000.0;
+	int32 Size = 256;		//Texels along each side of a cascade
+	int32 TexelsPerCascade() const { return Size * Size; }
 	TArray<FVector4f> H0;
 	TArray<float> Omega;
 	FOceanFFTCascade Cascades[NumCascades];

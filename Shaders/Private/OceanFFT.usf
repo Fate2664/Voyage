@@ -1,6 +1,13 @@
 ﻿#include "/Engine/Public/Platform.ush"
+// Set per shader permutation: 256 or 512 (AssembleCS does not use it)
+#ifndef FFT_SIZE
 #define FFT_SIZE 256
+#endif
+#if FFT_SIZE == 512
+#define LOG2_FFT_SIZE 9
+#else
 #define LOG2_FFT_SIZE 8
+#endif
 static const float TWO_PI = 6.28318530718;
 float2 ComplexMul(float2 A, float2 B) { return float2(A.x * B.x - A.y * B.y, A.x * B.y + A.y * B.x); }
 float2 MulI(float2 A) { return float2(-A.y, A.x); }

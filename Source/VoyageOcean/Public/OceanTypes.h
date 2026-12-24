@@ -27,6 +27,14 @@ struct VOYAGEOCEAN_API FOceanSpectrumSettings
 	float SpreadingScale = 1.f;
 };
 
+//Texture size of each FFT cascade
+UENUM(BlueprintType)
+enum class EOceanFFTResolution : uint8
+{
+	Standard UMETA(DisplayName = "256 (standard)"),
+	High UMETA(DisplayName = "512 (high, about 4x the GPU cost)")
+};
+
 USTRUCT(BlueprintType)
 struct VOYAGEOCEAN_API FOceanFFTSettings
 {
@@ -38,6 +46,12 @@ struct VOYAGEOCEAN_API FOceanFFTSettings
 	float Cascade1Size = 233.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "1", Units = "Meters"))
 	float Cascade2Size = 37.f;
+	//Higher keeps shorter waves, so the surface looks sharper up close
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT")
+	EOceanFFTResolution Resolution = EOceanFFTResolution::Standard;
+	//Shortest wave each cascade keeps, in texels. Lower = finer ripples, but below about 4 they turn blocky
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "3", ClampMax = "16"))
+	float MinTexelsPerWave = 8.f;
 	//Horizontal Displacement
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "0", ClampMax = "4"))
 	float Choppiness = 1.5f;
@@ -61,6 +75,8 @@ struct VOYAGEOCEAN_API FOceanFFTSettings
 	float FoamLifetime = 4.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FFT", meta = (ClampMin = "0", ClampMax = "2"))
 	float CrestSharpening = 0.f;
+
+	int32 GetSize() const { return Resolution == EOceanFFTResolution::High ? 512 : 256; }
 };
 
 //A point on the ocean surface. Used for buoyancy calculations.

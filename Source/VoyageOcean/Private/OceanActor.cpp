@@ -83,7 +83,7 @@ void AOceanActor::UpdateFollow()
 			if (const FOceanFFTData* FFT = Ocean->GetFFTData())
 			{
 				TileSizes = FLinearColor(float(FFT->Cascades[0].TileSize), float(FFT->Cascades[1].TileSize),
-				                         float(FFT->Cascades[2].TileSize), 0.f);
+				                         float(FFT->Cascades[2].TileSize), float(FFT->Size));
 				Slopes = FLinearColor(float(FFT->Cascades[0].RMSSlope), float(FFT->Cascades[1].RMSSlope),
 				                      float(FFT->Cascades[2].RMSSlope), 0.f);
 			}

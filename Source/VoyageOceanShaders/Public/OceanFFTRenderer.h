@@ -15,15 +15,16 @@ struct FOceanFFTFrame
 class VOYAGEOCEANSHADERS_API FOceanFFTRenderer
 {
 public:
-	static constexpr int32 Size = 256;
+	static constexpr int32 DefaultSize = 256;
 	static constexpr int32 NumCascades = 3;
 
-	void SetSpectrum(FRDGBuilder& GraphBuilder, TConstArrayView<FVector4f> H0, TConstArrayView<float> Omega);
+	void SetSpectrum(FRDGBuilder& GraphBuilder, TConstArrayView<FVector4f> H0, TConstArrayView<float> Omega, int32 InSize);
 	bool HasSpectrum() const { return H0Buffer.IsValid() && OmegaBuffer.IsValid(); }
 	void AddPasses(FRDGBuilder& GraphBuilder, const FOceanFFTFrame& Frame, TConstArrayView<FRDGTextureRef> Displacement,
 	               TConstArrayView<FRDGTextureRef> Derivatives);
 	
 private:
+	int32 Size = DefaultSize;		//256 or 512, must match a FFT_SIZE shader permutation
 	TRefCountPtr<FRDGPooledBuffer> H0Buffer;
 	TRefCountPtr<FRDGPooledBuffer> OmegaBuffer;
 	TRefCountPtr<IPooledRenderTarget> FoamState;

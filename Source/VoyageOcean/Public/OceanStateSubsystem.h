@@ -51,6 +51,7 @@ public:
 	const FOceanFFTData* GetFFTData() const { return FFTData.Get(); }
 private:
 	void EnsureFFTTargets();
+	void ResizeFFTTargets(int32 Size);
 	void UploadFTTSpectrum();
 	void DispatchFFT();
 	void RebuildWaves();

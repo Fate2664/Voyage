@@ -14,6 +14,8 @@ class FOceanTimeSpectrumCS : public FGlobalShader
 public:
 	DECLARE_GLOBAL_SHADER(FOceanTimeSpectrumCS);
 	SHADER_USE_PARAMETER_STRUCT(FOceanTimeSpectrumCS, FGlobalShader);
+	class FSizeDim : SHADER_PERMUTATION_SPARSE_INT("FFT_SIZE", 256, 512);
+	using FPermutationDomain = TShaderPermutationDomain<FSizeDim>;
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, H0)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float>, Omega)
@@ -35,6 +37,8 @@ class FOceanFFTCS : public FGlobalShader
 public:
 	DECLARE_GLOBAL_SHADER(FOceanFFTCS);
 	SHADER_USE_PARAMETER_STRUCT(FOceanFFTCS, FGlobalShader);
+	class FSizeDim : SHADER_PERMUTATION_SPARSE_INT("FFT_SIZE", 256, 512);
+	using FPermutationDomain = TShaderPermutationDomain<FSizeDim>;
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, Spectrum)
 		SHADER_PARAMETER(uint32, Vertical)
@@ -79,8 +83,13 @@ public:
 IMPLEMENT_GLOBAL_SHADER(FOceanAssembleCS, "/VoyageOcean/Private/OceanFFT.usf", "AssembleCS", SF_Compute);
 
 void FOceanFFTRenderer::SetSpectrum(FRDGBuilder& GraphBuilder, TConstArrayView<FVector4f> H0,
-                                    TConstArrayView<float> Omega)
+                                    TConstArrayView<float> Omega, int32 InSize)
 {
+	if (InSize != Size)
+	{
+		Size = InSize;
+		FoamState.SafeRelease();
+	}
 	const int32 Count = NumCascades * Size * Size;
 	if (H0.Num() != Count || Omega.Num() != Count)
 	{
@@ -102,7 +111,7 @@ void FOceanFFTRenderer::AddPasses(FRDGBuilder& GraphBuilder, const FOceanFFTFram
                                   TConstArrayView<FRDGTextureRef> Derivatives)
 {
 	check(Displacement.Num() == NumCascades && Derivatives.Num() == NumCascades);
-	if (!HasSpectrum())
+	if (!HasSpectrum() || Displacement[0]->Desc.Extent.X != Size)
 	{
 		return;
 	}
@@ -128,7 +137,9 @@ void FOceanFFTRenderer::AddPasses(FRDGBuilder& GraphBuilder, const FOceanFFTFram
 		FoamState = GraphBuilder.ConvertToExternalTexture(Foam);
 	}
 	{
-		TShaderMapRef<FOceanTimeSpectrumCS> Shader(ShaderMap);
+		FOceanTimeSpectrumCS::FPermutationDomain Permutation;
+		Permutation.Set<FOceanTimeSpectrumCS::FSizeDim>(Size);
+		TShaderMapRef<FOceanTimeSpectrumCS> Shader(ShaderMap, Permutation);
 		FOceanTimeSpectrumCS::FParameters* P = GraphBuilder.AllocParameters<FOceanTimeSpectrumCS::FParameters>();
 		P->H0 = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(H0Buffer));
 		P->Omega = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(OmegaBuffer));
@@ -140,7 +151,9 @@ void FOceanFFTRenderer::AddPasses(FRDGBuilder& GraphBuilder, const FOceanFFTFram
 	}
 
 	{
-		TShaderMapRef<FOceanFFTCS> Shader(ShaderMap);
+		FOceanFFTCS::FPermutationDomain Permutation;
+		Permutation.Set<FOceanFFTCS::FSizeDim>(Size);
+		TShaderMapRef<FOceanFFTCS> Shader(ShaderMap, Permutation);
 		for (uint32 Vertical = 0; Vertical < 2; ++Vertical)
 		{
 			FOceanFFTCS::FParameters* P = GraphBuilder.AllocParameters<FOceanFFTCS::FParameters>();

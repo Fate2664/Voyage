@@ -23,8 +23,8 @@
 #include "OceanFFTSpectrum.h"
 
 static_assert(
-	FOceanFFTRenderer::Size == FOceanFFTData::Size && FOceanFFTRenderer::NumCascades == FOceanFFTData::NumCascades,
-	"CPU spectrum and GPU renderer disagree on FFT size");
+	FOceanFFTRenderer::NumCascades == FOceanFFTData::NumCascades,
+	"CPU spectrum and GPU renderer disagree on the number of cascades");
 
 namespace
 {
@@ -40,6 +40,8 @@ namespace
 			|| A.FFT.Cascade0Size != B.FFT.Cascade0Size
 			|| A.FFT.Cascade1Size != B.FFT.Cascade1Size
 			|| A.FFT.Cascade2Size != B.FFT.Cascade2Size
+			|| A.FFT.Resolution != B.FFT.Resolution
+			|| A.FFT.MinTexelsPerWave != B.FFT.MinTexelsPerWave
 			|| A.FFT.AmplitudeScale != B.FFT.AmplitudeScale
 			|| A.FFT.bMatchSpectrumEnergy != B.FFT.bMatchSpectrumEnergy
 			|| A.FFT.PhysicsWaveCount != B.FFT.PhysicsWaveCount;
@@ -114,6 +116,7 @@ void UOceanStateSubsystem::RebuildWaves()
 {
 	FFTData = MakeShared<FOceanFFTData>(FOceanFFTSpectrum::Build(SeaState, Config.Spectrum, Config.FFT, Seed));
 	FOceanFFTSpectrum::LogSummary(*FFTData);
+	ResizeFFTTargets(FFTData->Size);
 	UploadFTTSpectrum();
 	RebuildPhysics();
 }
@@ -170,7 +173,7 @@ namespace
 		Target->AddressY = TA_Wrap;
 		Target->Filter = TF_Trilinear;
 		Target->ClearColor = FLinearColor::Transparent;
-		Target->InitAutoFormat(FOceanFFTRenderer::Size, FOceanFFTRenderer::Size);
+		Target->InitAutoFormat(FOceanFFTRenderer::DefaultSize, FOceanFFTRenderer::DefaultSize);
 		Target->UpdateResourceImmediate(true);
 		return Target;
 	}
@@ -200,6 +203,21 @@ void UOceanStateSubsystem::EnsureFFTTargets()
 	}
 }
 
+void UOceanStateSubsystem::ResizeFFTTargets(int32 Size)
+{
+	for (const TArray<TObjectPtr<UTextureRenderTarget2D>>* Targets : {&FFTDisplacement, &FFTDerivatives})
+	{
+		for (UTextureRenderTarget2D* Target : *Targets)
+		{
+			if (Target && Target->SizeX != Size)
+			{
+				Target->InitAutoFormat(Size, Size);
+				Target->UpdateResourceImmediate(true);
+			}
+		}
+	}
+}
+
 void UOceanStateSubsystem::UploadFTTSpectrum()
 {
 	if (!FFTRenderer || !FFTData)
@@ -210,7 +228,7 @@ void UOceanStateSubsystem::UploadFTTSpectrum()
 		[Renderer = FFTRenderer, Data = FFTData](FRHICommandListImmediate& RHICmdList)
 		{
 			FRDGBuilder GraphBulder(RHICmdList, RDG_EVENT_NAME("OceanFFTUpload"));
-			Renderer->SetSpectrum(GraphBulder, Data->H0, Data->Omega);
+			Renderer->SetSpectrum(GraphBulder, Data->H0, Data->Omega, Data->Size);
 			GraphBulder.Execute();
 		});
 }

@@ -7,9 +7,8 @@
 
 namespace
 {
-	int32 SignedIndex(int32 I) { return I < FOceanFFTData::Size / 2 ? I : I - FOceanFFTData::Size; }
-	int32 NegatedIndex(int32 I) { return (FOceanFFTData::Size - I) & (FOceanFFTData::Size - 1); }
-	constexpr int32 MinTexelsPerWave = 8;
+	int32 SignedIndex(int32 I, int32 N) { return I < N / 2 ? I : I - N; }
+	int32 NegatedIndex(int32 I, int32 N) { return (N - I) & (N - 1); }
 
 	uint32 PcgHash(uint32 V)
 	{
@@ -41,8 +40,8 @@ namespace
 
 	void ExtractPhysicsWaves(FOceanFFTData& Data, int32 WaveCount)
 	{
-		constexpr int32 GridSize = FOceanFFTData::Size;
-		constexpr int32 TexelCount = FOceanFFTData::TexelsPerCascade;
+		const int32 GridSize = Data.Size;
+		const int32 TexelCount = Data.TexelsPerCascade();
 		TArray<FPhysicsMode> Modes;
 		double TotalEnergy = 0.0;
 		for (int32 C = 0; C < FOceanFFTData::NumCascades; C++)
@@ -74,7 +73,7 @@ namespace
 			const FOceanFFTCascade& Cascade = Data.Cascades[Mode.Cascade];
 			const int32 Flat = Mode.Cascade * TexelCount + Mode.Texel;
 			const FVector4f& H = Data.H0[Flat];
-			const FVector2D K = FVector2D(SignedIndex(Mode.Texel % GridSize), SignedIndex(Mode.Texel / GridSize)) * (
+			const FVector2D K = FVector2D(SignedIndex(Mode.Texel % GridSize, GridSize), SignedIndex(Mode.Texel / GridSize, GridSize)) * (
 				UE_DOUBLE_TWO_PI / Cascade.TileSize);
 			FOceanGerstnerWave Wave;
 			Wave.WaveLength = float(UE_DOUBLE_TWO_PI / K.Size());
@@ -95,11 +94,13 @@ FOceanFFTData FOceanFFTSpectrum::Build(const FOceanSeaState& SeaState, const FOc
                                        const FOceanFFTSettings& FFTSettings, int32 Seed)
 {
 	constexpr double G = 9.81;
-	constexpr int32 N = FOceanFFTData::Size;
+	const int32 N = FFTSettings.GetSize();
+	const double MinTexelsPerWave = FMath::Clamp(double(FFTSettings.MinTexelsPerWave), 3.0, 16.0);
 	const double StartSeconds = FPlatformTime::Seconds();
 	constexpr int32 NumCascades = FOceanFFTData::NumCascades;
-	constexpr int32 TexelsPerCascade = FOceanFFTData::TexelsPerCascade;
 	FOceanFFTData Data;
+	Data.Size = N;
+	const int32 TexelsPerCascade = Data.TexelsPerCascade();
 	Data.H0.SetNumZeroed(NumCascades * TexelsPerCascade);
 	Data.Omega.SetNumZeroed(NumCascades * TexelsPerCascade);
 	const FWaveSpectrum Spectrum(SeaState, SpectrumSettings);
@@ -133,7 +134,7 @@ FOceanFFTData FOceanFFTSpectrum::Build(const FOceanSeaState& SeaState, const FOc
 				{
 					continue;
 				}
-				const FVector2D K(SignedIndex(X) * DK, SignedIndex(Y) * DK);
+				const FVector2D K(SignedIndex(X, N) * DK, SignedIndex(Y, N) * DK);
 				const double KLen = K.Size();
 				if (KLen <= 0.0 || KLen < Info.KMin || KLen >= Info.KMax)
 				{
@@ -177,7 +178,7 @@ FOceanFFTData FOceanFFTSpectrum::Build(const FOceanSeaState& SeaState, const FOc
 			for (int32 X = 0; X < N; X++)
 			{
 				const FVector2D A = H0Raw[Y * N + X] * 100.0;
-				const FVector2D B = H0Raw[NegatedIndex(Y) * N + NegatedIndex(X)] * 100.0;
+				const FVector2D B = H0Raw[NegatedIndex(Y, N) * N + NegatedIndex(X, N)] * 100.0;
 				Packed[Y * N + X] = FVector4f(float(A.X), float(A.Y), float(B.X), float(-B.Y));
 			}
 		}
