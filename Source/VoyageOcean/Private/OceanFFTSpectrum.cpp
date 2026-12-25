@@ -26,6 +26,20 @@ namespace
 		return FVector2D(R * FMath::Cos(UE_DOUBLE_TWO_PI * U2), R * FMath::Sin(UE_DOUBLE_TWO_PI * U2));
 	}
 
+	//Numbers a wave by its frequency rather than its texel, so changing the resolution adds detail but keeps the same swell.
+	//Waves that fit in a 256 grid keep the number they have there
+	int32 WaveSeedIndex(int32 X, int32 Y, int32 N)
+	{
+		constexpr int32 BaseN = 256;
+		const int32 SX = SignedIndex(X, N);
+		const int32 SY = SignedIndex(Y, N);
+		if (FMath::Abs(SX) < BaseN / 2 && FMath::Abs(SY) < BaseN / 2)
+		{
+			return (SY & (BaseN - 1)) * BaseN + (SX & (BaseN - 1));
+		}
+		return BaseN * BaseN + Y * N + X;
+	}
+
 	double SpreadingNorm(double S)
 	{
 		return FMath::Exp(std::lgamma(S + 1.0) - std::lgamma(S + 0.5)) / (2.0 * FMath::Sqrt(UE_DOUBLE_PI));
@@ -152,7 +166,7 @@ FOceanFFTData FOceanFFTSpectrum::Build(const FOceanSeaState& SeaState, const FOc
 					continue;
 				}
 				const int32 Index = Y * N + X;
-				const FVector2D H = GaussianPair(Seed, C, Index) * (0.5 * FMath::Sqrt(Variance));
+				const FVector2D H = GaussianPair(Seed, C, WaveSeedIndex(X, Y, N)) * (0.5 * FMath::Sqrt(Variance));
 				H0Raw[Index] = H;
 				Omega[Index] = float(FMath::Max(1.0, FMath::RoundHalfFromZero(W / OmegaStep)) * OmegaStep);
 				const double Realised = 2.0 * H.SizeSquared();
