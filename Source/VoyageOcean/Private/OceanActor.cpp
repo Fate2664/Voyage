@@ -249,7 +249,7 @@ void AOceanActor::SaveAsNewPreset()
 	UDataAssetFactory* Factory = NewObject<UDataAssetFactory>();
 	Factory->DataAssetClass = UOceanPreset::StaticClass();
 	UObject* Asset = IAssetTools::Get().CreateAssetWithDialog(
-		TEXT("DA_OceanPreset"), TEXT("/Game/Simbank"), UOceanPreset::StaticClass(), Factory, NAME_None, false);
+		TEXT("DA_OceanPreset"), TEXT("/Game/SimBlank"), UOceanPreset::StaticClass(), Factory, NAME_None, false);
 	if (UOceanPreset* NewPreset = Cast<UOceanPreset>(Asset))
 	{
 		NewPreset->Config = Config;

@@ -9,7 +9,7 @@ void UOceanPreset::PostEditChangeProperty(FPropertyChangedEvent& Event)
 	//Update every ocean that uses this preset
 	for (TObjectIterator<AOceanActor> It; It; ++It)
 	{
-		if (IsValid(*It) && It->IsTemplate() && It->GetWorld())
+		if (IsValid(*It) && !It->IsTemplate() && It->GetWorld())
 		{
 			It->RefreshFromPreset(this);
 		}
