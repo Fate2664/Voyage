@@ -45,6 +45,9 @@ struct VOYAGEOCEAN_API FOceanConfig
 	//Size of the foam web pattern. Smaller = finer threads and holes
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ocean|Foam", meta = (ClampMin = "1", UIMin = "5", UIMax = "80", Units = "Meters"))
 	float FoamScale = 22.f;
+	//How much foam gathers into thick ropes and clumps, with thin threads between. 0 = even everywhere
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ocean|Foam", meta = (ClampMin = "0", ClampMax = "2"))
+	float FoamClumping = 1.f;
 	//How thick and bumpy the foam looks. 0 = flat
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ocean|Foam", meta = (ClampMin = "0", UIMax = "2"))
 	float FoamRelief = 0.6f;
