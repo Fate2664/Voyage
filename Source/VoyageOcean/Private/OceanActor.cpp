@@ -276,6 +276,10 @@ void AOceanActor::ApplyMaterialParams()
 	MID->SetScalarParameterValue(TEXT("FoamAmbient"), Config.FoamAmbient);
 	MID->SetVectorParameterValue(TEXT("FoamCascadeWeights"), FLinearColor(Config.FoamCascadeWeights));
 	MID->SetVectorParameterValue(TEXT("FoamColor"), Config.FoamColor);
+	MID->SetScalarParameterValue(TEXT("FoamScale"), Config.FoamScale);
+	MID->SetScalarParameterValue(TEXT("FoamRelief"), Config.FoamRelief);
+	MID->SetVectorParameterValue(TEXT("BubbleColor"), Config.BubbleColor);
+	MID->SetVectorParameterValue(TEXT("BubbleFill"), Config.BubbleFill);
 	//Water
 	MID->SetVectorParameterValue(TEXT("Absorption"), Config.Absorption);
 	MID->SetVectorParameterValue(TEXT("ScatterDeep"), Config.ScatterDeep);

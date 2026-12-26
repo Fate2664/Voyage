@@ -42,6 +42,18 @@ struct VOYAGEOCEAN_API FOceanConfig
 	//Foam brightness in ambient light
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ocean|Foam", meta = (ClampMin = "0", UIMax = "2000"))
 	float FoamAmbient = 350.f;
+	//Size of the foam web pattern. Smaller = finer threads and holes
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ocean|Foam", meta = (ClampMin = "1", UIMin = "5", UIMax = "80", Units = "Meters"))
+	float FoamScale = 22.f;
+	//How thick and bumpy the foam looks. 0 = flat
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ocean|Foam", meta = (ClampMin = "0", UIMax = "2"))
+	float FoamRelief = 0.6f;
+	//Sunlight and skylight scattered by the bubbles under the foam
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ocean|Foam", meta = (HideAlphaChannel))
+	FLinearColor BubbleColor = FLinearColor(0.05f, 0.3f, 0.32f, 0.f);
+	//Fill light in the bubbly water under the foam. This is most of the turquoise in a dark storm
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ocean|Foam", meta = (HideAlphaChannel))
+	FLinearColor BubbleFill = FLinearColor(9.f, 66.f, 76.f, 0.f);
 	//How quickly water absorbs each color. Higher red = bluer water
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ocean|Water", meta = (HideAlphaChannel))
 	FLinearColor Absorption = FLinearColor(0.35f, 0.07f, 0.025f, 0.0);
