@@ -59,6 +59,10 @@ public:
 protected:
 	virtual void BeginPlay() override;
 private:
+#if WITH_EDITOR
+	void OnBeginPIE(const bool bIsSimulating);
+	FDelegateHandle BeginPIEHandle;
+#endif
 	void PushConfig();
 	void ApplyMaterialParams();
 	void BuildMesh();

@@ -15,6 +15,7 @@
 #include "OceanPreset.h"
 #include "UObject/ObjectSaveContext.h"
 #if WITH_EDITOR
+#include "Editor.h"
 #include "LevelEditorViewport.h"
 #include "IAssetTools.h"
 #include "Factories/DataAssetFactory.h"
@@ -179,6 +180,12 @@ void AOceanActor::Tick(float DeltaTime)
 void AOceanActor::PostRegisterAllComponents()
 {
 	Super::PostRegisterAllComponents();
+#if WITH_EDITOR
+	if (!IsTemplate() && GetWorld() && GetWorld()->WorldType == EWorldType::Editor && !BeginPIEHandle.IsValid())
+	{
+		BeginPIEHandle = FEditorDelegates::BeginPIE.AddUObject(this, &AOceanActor::OnBeginPIE);
+	}
+#endif
 	PushConfig();
 	EnsureSetup();
 }
@@ -195,6 +202,15 @@ void AOceanActor::PreSave(FObjectPreSaveContext SaveContext)
 }
 
 #if WITH_EDITOR
+void AOceanActor::OnBeginPIE(const bool bIsSimulating)
+{
+	if (Mesh)
+	{
+		Mesh->ClearAllMeshSections();
+		bMeshDirty = true;
+	}
+}
+
 void AOceanActor::PreEditChange(FEditPropertyChain& PropertyAboutToChange)
 {
 	const auto* Member = PropertyAboutToChange.GetActiveMemberNode();
